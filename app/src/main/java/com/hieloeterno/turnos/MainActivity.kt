@@ -45,6 +45,12 @@ class MainActivity : Activity() {
     private lateinit var newLetter: EditText
     private lateinit var seqSpinner: Spinner
     private lateinit var seqNum: EditText
+    private lateinit var syncStatus: TextView
+    private lateinit var syncHelp: TextView
+    private lateinit var syncRow: LinearLayout
+    private lateinit var syncBtns: LinearLayout
+    private lateinit var officeIn: EditText
+    private lateinit var disconnectBtn: Button
     private lateinit var levelPct: TextView
     private lateinit var levelInfo: TextView
     private lateinit var baseTotalIn: EditText
@@ -195,6 +201,42 @@ class MainActivity : Activity() {
         lvBox.addView(clearBaseBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
         body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
+        // Sincronizar tablets
+        val syBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Col.CARD, dp(12).toFloat(), dp(1), Col.LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        syBox.addView(label("Sincronizar tablets", 16f, Col.INK, true))
+        syncStatus = label("", 14f, Col.MUTE)
+        syBox.addView(syncStatus)
+        syncHelp = label("Pon el mismo código de oficina en todas las tablets. Si la oficina ya tiene datos, esta tablet los toma; si es nueva, sube los suyos.", 13f, Col.MUTE)
+            .apply { setPadding(0, dp(6), 0, 0) }
+        syBox.addView(syncHelp)
+        syncRow = row().apply { setPadding(0, dp(4), 0, 0) }
+        officeIn = EditText(this).apply {
+            hint = "Código de oficina"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        syncRow.addView(officeIn, lp(0, WRAP, 1f))
+        syncRow.addView(btn("Conectar", Col.INK, Color.WHITE) { connectOffice() })
+        syBox.addView(syncRow)
+        syncBtns = row().apply { setPadding(0, dp(6), 0, 0) }
+        syncBtns.addView(btn("Crear código nuevo", Col.BG, Col.INK) {
+            officeIn.setText(TurnStore.newOfficeCode())
+        })
+        syBox.addView(syncBtns)
+        disconnectBtn = btn("Desconectar esta tablet", Col.BG, Col.INK) {
+            AlertDialog.Builder(this)
+                .setTitle("¿Desconectar esta tablet?")
+                .setMessage("Deja de compartir turnos con las otras tablets. Los datos quedan guardados aquí.")
+                .setPositiveButton("Desconectar") { _, _ -> TurnStore.disconnect() }
+                .setNegativeButton("Cancelar", null)
+                .show()
+        }
+        syBox.addView(disconnectBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
+        body.addView(syBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
+
         // En espera
         val wHead = row().apply { setPadding(0, dp(22), 0, dp(8)) }
         waitTitle = label("En espera", 20f, Col.INK, true)
@@ -253,7 +295,7 @@ class MainActivity : Activity() {
     // ---------------- Pintar el estado ----------------
 
     private fun render() {
-        val now = System.currentTimeMillis()
+        val now = TurnStore.now()
         val waiting = TurnStore.waiting
         val called = TurnStore.calledList
         val avg = TurnStore.avgWaitMs()
@@ -308,6 +350,32 @@ class MainActivity : Activity() {
             val i = spinnerLetters.indexOf(cur)
             if (i >= 0) seqSpinner.setSelection(i)
         }
+
+        // Estado de sincronización
+        val off = TurnStore.office
+        when {
+            !TurnStore.cloudAvailable -> {
+                syncStatus.text = "Solo esta tablet: esta versión no trae la sincronización activada."
+                syncStatus.setTextColor(Col.MUTE)
+            }
+            off == null -> {
+                syncStatus.text = "Solo esta tablet (no está unida a una oficina)."
+                syncStatus.setTextColor(Col.MUTE)
+            }
+            TurnStore.online -> {
+                syncStatus.text = "● Sincronizada · oficina $off"
+                syncStatus.setTextColor(Col.OK)
+            }
+            else -> {
+                syncStatus.text = "● Sin internet · oficina $off\nSigue funcionando y se pone al día cuando vuelva la conexión."
+                syncStatus.setTextColor(Col.WARN)
+            }
+        }
+        val canJoin = TurnStore.cloudAvailable && off == null
+        syncHelp.visibility = if (canJoin) View.VISIBLE else View.GONE
+        syncRow.visibility = if (canJoin) View.VISIBLE else View.GONE
+        syncBtns.visibility = if (canJoin) View.VISIBLE else View.GONE
+        disconnectBtn.visibility = if (off != null) View.VISIBLE else View.GONE
 
         // Nivel de servicio
         val lv = TurnStore.level()
@@ -390,6 +458,16 @@ class MainActivity : Activity() {
         TurnStore.setSeq(l, n)
         seqNum.setText("")
         toast("Listo: vamos en $l$n. El próximo será $l${n + 1}")
+    }
+
+    private fun connectOffice() {
+        val code = officeIn.text.toString()
+        if (!TurnStore.connect(code)) {
+            toast("El código debe tener al menos 8 letras o números")
+            return
+        }
+        officeIn.setText("")
+        toast("Tablet unida a la oficina ${TurnStore.office}")
     }
 
     private fun setBase() {

@@ -2,6 +2,14 @@ package com.hieloeterno.turnos
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.google.firebase.FirebaseApp
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.DatabaseReference
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
+import com.google.firebase.database.Transaction
+import com.google.firebase.database.ValueEventListener
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -29,11 +37,14 @@ data class Level(
 )
 
 /**
- * Guarda todo el estado (letras, numeración y turnos) en el celular.
- * La app y la burbuja usan este mismo objeto, así siempre están sincronizadas.
+ * Todos los datos de turnos. Cada tablet guarda su propia copia en el equipo, y si
+ * está conectada a una oficina (Firebase) los cambios se comparten con las demás
+ * tablets de esa oficina. Sin internet sigue funcionando y se pone al día al volver.
+ * La app y la burbuja usan este mismo objeto.
  */
 object TurnStore {
     const val LIMIT_MS = 15 * 60_000L
+    private val DEFAULT = listOf("T", "F", "C", "G", "Q")
 
     private lateinit var prefs: SharedPreferences
     private var loaded = false
@@ -41,18 +52,30 @@ object TurnStore {
     val letters = mutableListOf<String>()
     val seq = mutableMapOf<String, Int>()
     val turns = mutableListOf<Turn>()
-
-    /** Lo que ya llevaba la oficina cuando llegaste (si llegaste tarde). */
     var baseTotal = 0
         private set
     var baseOk = 0
         private set
 
-    private var undoSnap: String? = null
+    // ---------- Sincronización ----------
+    /** true si la app trae Firebase configurado (google-services.json). */
+    var cloudAvailable = false
+        private set
+    var office: String? = null
+        private set
+    var online = false
+        private set
+    private var db: FirebaseDatabase? = null
+    private var ref: DatabaseReference? = null
+    private var refListener: ValueEventListener? = null
+    private var serverOffset = 0L
+
+    // ---------- Deshacer ----------
     var undoLabel: String? = null
         private set
     var undoVersion = 0
         private set
+    private var undoAction: (() -> Unit)? = null
 
     private val listeners = mutableSetOf<() -> Unit>()
 
@@ -66,13 +89,101 @@ object TurnStore {
             letters.addAll(DEFAULT)
         }
         loaded = true
+        setupCloud(ctx.applicationContext)
+        prefs.getString("office", null)?.let { if (cloudAvailable) connect(it) }
     }
 
-    private val DEFAULT = listOf("T", "F", "C", "G", "Q")
+    private fun setupCloud(ctx: Context) {
+        try {
+            val app = if (FirebaseApp.getApps(ctx).isNotEmpty()) FirebaseApp.getInstance()
+                      else FirebaseApp.initializeApp(ctx)
+            if (app == null) return
+            val d = FirebaseDatabase.getInstance()
+            // Copia completa en el disco de la tablet: sirve sin internet.
+            d.setPersistenceEnabled(true)
+            db = d
+            cloudAvailable = true
+            d.getReference(".info/connected").addValueEventListener(object : ValueEventListener {
+                override fun onDataChange(s: DataSnapshot) {
+                    online = s.getValue(Boolean::class.java) == true
+                    emit()
+                }
+                override fun onCancelled(e: DatabaseError) {}
+            })
+            d.getReference(".info/serverTimeOffset").addValueEventListener(object : ValueEventListener {
+                override fun onDataChange(s: DataSnapshot) {
+                    serverOffset = s.getValue(Long::class.java) ?: 0L
+                }
+                override fun onCancelled(e: DatabaseError) {}
+            })
+        } catch (e: Exception) {
+            cloudAvailable = false
+        }
+    }
+
+    /** Une esta tablet a la oficina con ese código (mínimo 8 caracteres). */
+    fun connect(code: String): Boolean {
+        val c = code.trim().lowercase().filter { it.isLetterOrDigit() || it == '-' }
+        val d = db ?: return false
+        if (c.length < 8) return false
+        disconnect(keepCode = false)
+        office = c
+        prefs.edit().putString("office", c).apply()
+        val r = d.getReference("oficinas").child(c)
+        r.keepSynced(true)
+        // Oficina nueva: se suben los datos de esta tablet. Se hace con una
+        // transacción, que consulta al servidor, para nunca pisar datos que ya existan.
+        r.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(cur: MutableData): Transaction.Result {
+                if (cur.value != null) return Transaction.abort()
+                cur.value = toMap()
+                return Transaction.success(cur)
+            }
+            override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {}
+        })
+        val l = object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                if (!s.exists()) return
+                fromSnapshot(s)
+                saveLocal()
+                emit()
+            }
+            override fun onCancelled(e: DatabaseError) {}
+        }
+        r.addValueEventListener(l)
+        ref = r
+        refListener = l
+        emit()
+        return true
+    }
+
+    fun disconnect(keepCode: Boolean = false) {
+        val r = ref
+        val l = refListener
+        if (r != null && l != null) {
+            r.removeEventListener(l)
+            r.keepSynced(false)
+        }
+        ref = null
+        refListener = null
+        if (!keepCode) {
+            office = null
+            if (::prefs.isInitialized) prefs.edit().remove("office").apply()
+        }
+        emit()
+    }
+
+    fun newOfficeCode(): String {
+        val chars = "abcdefghjkmnpqrstuvwxyz23456789"
+        return "cav-" + (1..6).map { chars.random() }.joinToString("")
+    }
 
     fun addListener(l: () -> Unit) { listeners.add(l) }
     fun removeListener(l: () -> Unit) { listeners.remove(l) }
     private fun emit() { listeners.toList().forEach { it() } }
+
+    /** Hora común para todas las tablets (la del servidor cuando hay conexión). */
+    fun now(): Long = System.currentTimeMillis() + serverOffset
 
     // ---------- Consultas ----------
     val waiting: List<Turn> get() = turns.filter { it.called == null }.sortedBy { it.created }
@@ -86,10 +197,7 @@ object TurnStore {
         return c.sumOf { it.called!! - it.created } / c.size
     }
 
-    /**
-     * Nivel de servicio como en el reporte: turnos con espera de 15 min o menos
-     * dividido por el total de turnos. Cuenta los turnos ya llamados más la base.
-     */
+    /** Nivel de servicio: turnos con espera de 15 min o menos ÷ total de turnos. */
     fun level(): Level {
         val waits = turns.mapNotNull { t -> t.called?.let { it - t.created } }
         val m = 60_000L
@@ -102,32 +210,57 @@ object TurnStore {
         return Level(total, ok, if (total == 0) null else ok * 100.0 / total, b5, b10, b15, over)
     }
 
-    /** "Llegué tarde": la oficina lleva [total] turnos con [pct] % de nivel. */
-    fun setBase(total: Int, pct: Double) {
-        change("Base: $total turnos al ${"%.2f".format(pct)} %") {
-            baseTotal = total
-            baseOk = Math.round(total * pct / 100).toInt().coerceIn(0, total)
-        }
-    }
-
-    fun clearBase() {
-        change("Base quitada") { baseTotal = 0; baseOk = 0 }
-    }
-
     // ---------- Acciones ----------
-    fun generate(letter: String): Turn {
-        val n = next(letter)
-        val t = Turn(UUID.randomUUID().toString(), letter, n, now(), null)
-        change("${t.code} generado") {
-            seq[letter] = n
-            turns.add(t)
+
+    /**
+     * Saca el siguiente turno de esa letra. Con internet, el número lo reparte el
+     * servidor para que dos tablets nunca saquen el mismo (no hay dos T12).
+     */
+    fun generate(letter: String, onDone: (Turn) -> Unit = {}) {
+        val r = ref
+        if (r != null && online) {
+            r.child("seq").child(letter).runTransaction(object : Transaction.Handler {
+                override fun doTransaction(cur: MutableData): Transaction.Result {
+                    val v = (cur.getValue(Long::class.java) ?: 0L) + 1
+                    cur.value = v
+                    return Transaction.success(cur)
+                }
+                override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {
+                    val n = if (committed) (s?.getValue(Long::class.java) ?: 0L).toInt() else 0
+                    if (n > 0) addTurn(letter, n, alsoSeq = false, onDone = onDone)
+                    else addTurn(letter, next(letter), alsoSeq = true, onDone = onDone)
+                }
+            })
+        } else {
+            addTurn(letter, next(letter), alsoSeq = true, onDone = onDone)
         }
-        return t
+    }
+
+    private fun addTurn(letter: String, n: Int, alsoSeq: Boolean, onDone: (Turn) -> Unit) {
+        val t = Turn(UUID.randomUUID().toString(), letter, n, now(), null)
+        if ((seq[letter] ?: 0) < n) seq[letter] = n
+        turns.add(t)
+        val up = mutableMapOf<String, Any?>("turns/${t.id}" to turnMap(t))
+        if (alsoSeq) up["seq/$letter"] = n
+        commit(up)
+        setUndo("${t.code} generado") {
+            turns.removeAll { it.id == t.id }
+            val back = mutableMapOf<String, Any?>("turns/${t.id}" to null)
+            if (seq[letter] == n) { seq[letter] = n - 1; back["seq/$letter"] = n - 1 }
+            commit(back)
+        }
+        onDone(t)
     }
 
     fun call(id: String) {
         val t = turns.find { it.id == id } ?: return
-        change("${t.code} llamado") { t.called = now() }
+        val at = now()
+        t.called = at
+        commit(mapOf("turns/$id/called" to at))
+        setUndo("${t.code} llamado") {
+            turns.find { it.id == id }?.called = null
+            commit(mapOf("turns/$id/called" to null))
+        }
     }
 
     fun callNext(): Turn? {
@@ -138,64 +271,148 @@ object TurnStore {
 
     fun remove(id: String) {
         val t = turns.find { it.id == id } ?: return
-        change("${t.code} quitado") { turns.remove(t) }
+        turns.remove(t)
+        commit(mapOf("turns/$id" to null))
+        setUndo("${t.code} quitado") {
+            turns.add(t)
+            commit(mapOf("turns/$id" to turnMap(t)))
+        }
     }
 
     /** "Vamos en el T11": el próximo será T12. */
     fun setSeq(letter: String, n: Int) {
-        change("Vamos en $letter$n") { seq[letter] = n }
+        val old = seq[letter]
+        seq[letter] = n
+        commit(mapOf("seq/$letter" to n))
+        setUndo("Vamos en $letter$n") {
+            if (old == null) seq.remove(letter) else seq[letter] = old
+            commit(mapOf("seq/$letter" to old))
+        }
     }
 
     fun addLetter(raw: String) {
         val v = raw.trim().uppercase().filter { it.isLetterOrDigit() }.take(3)
         if (v.isEmpty() || v in letters) return
-        change(null) { letters.add(v) }
+        letters.add(v)
+        commit(mapOf("letters" to letters.toList()))
     }
 
     fun removeLetter(letter: String) {
-        change("Letra $letter quitada") { letters.remove(letter) }
+        val i = letters.indexOf(letter)
+        if (i < 0) return
+        letters.removeAt(i)
+        commit(mapOf("letters" to letters.toList()))
+        setUndo("Letra $letter quitada") {
+            if (letter !in letters) letters.add(i.coerceAtMost(letters.size), letter)
+            commit(mapOf("letters" to letters.toList()))
+        }
     }
 
     fun clearCalled() {
-        change("Llamados limpiados") { turns.removeAll { it.called != null } }
+        val gone = turns.filter { it.called != null }
+        if (gone.isEmpty()) return
+        turns.removeAll(gone)
+        commit(gone.associate { "turns/${it.id}" to null })
+        setUndo("Llamados limpiados") {
+            turns.addAll(gone)
+            commit(gone.associate { "turns/${it.id}" to turnMap(it) })
+        }
     }
 
     fun resetDay() {
-        change("Día reiniciado") {
-            turns.clear()
-            seq.clear()
-            baseTotal = 0
-            baseOk = 0
+        val snap = toJson()
+        val oldMap = toMap()
+        turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0
+        commit(mapOf("turns" to null, "seq" to null, "baseTotal" to 0, "baseOk" to 0))
+        setUndo("Día reiniciado") {
+            fromJson(snap)
+            commit(mapOf("turns" to oldMap["turns"], "seq" to oldMap["seq"],
+                "baseTotal" to oldMap["baseTotal"], "baseOk" to oldMap["baseOk"]))
+        }
+    }
+
+    /** "Llegué tarde": la oficina lleva [total] turnos con [pct] % de nivel. */
+    fun setBase(total: Int, pct: Double) {
+        val oT = baseTotal; val oO = baseOk
+        baseTotal = total
+        baseOk = Math.round(total * pct / 100).toInt().coerceIn(0, total)
+        commit(mapOf("baseTotal" to baseTotal, "baseOk" to baseOk))
+        setUndo("Base: $total turnos al ${"%.2f".format(pct)} %") {
+            baseTotal = oT; baseOk = oO
+            commit(mapOf("baseTotal" to oT, "baseOk" to oO))
+        }
+    }
+
+    fun clearBase() {
+        val oT = baseTotal; val oO = baseOk
+        baseTotal = 0; baseOk = 0
+        commit(mapOf("baseTotal" to 0, "baseOk" to 0))
+        setUndo("Base quitada") {
+            baseTotal = oT; baseOk = oO
+            commit(mapOf("baseTotal" to oT, "baseOk" to oO))
         }
     }
 
     fun undo() {
-        val s = undoSnap ?: return
-        fromJson(s)
-        undoSnap = null
+        val a = undoAction ?: return
+        undoAction = null
         undoLabel = null
-        save()
-        emit()
+        a()
     }
 
     // ---------- Internos ----------
-    private fun change(label: String?, block: () -> Unit) {
-        val before = toJson()
-        block()
-        if (label != null) {
-            undoSnap = before
-            undoLabel = label
-            undoVersion++
-        }
-        save()
+    private fun setUndo(label: String, action: () -> Unit) {
+        undoAction = action
+        undoLabel = label
+        undoVersion++
         emit()
     }
 
-    private fun save() {
+    /** Guarda en la tablet, avisa a la pantalla y manda el cambio a la oficina. */
+    private fun commit(updates: Map<String, Any?>) {
+        saveLocal()
+        emit()
+        ref?.updateChildren(updates)
+    }
+
+    private fun saveLocal() {
         if (::prefs.isInitialized) prefs.edit().putString("state", toJson()).apply()
     }
 
-    private fun now() = System.currentTimeMillis()
+    private fun turnMap(t: Turn): Map<String, Any?> = mapOf(
+        "letter" to t.letter, "num" to t.num, "created" to t.created, "called" to t.called
+    )
+
+    private fun toMap(): Map<String, Any?> = mapOf(
+        "letters" to letters.toList(),
+        "seq" to seq.toMap(),
+        "turns" to turns.associate { it.id to turnMap(it) },
+        "baseTotal" to baseTotal,
+        "baseOk" to baseOk
+    )
+
+    private fun fromSnapshot(s: DataSnapshot) {
+        letters.clear(); seq.clear(); turns.clear()
+        for (c in s.child("letters").children) c.getValue(String::class.java)?.let { letters.add(it) }
+        for (c in s.child("seq").children) {
+            val k = c.key ?: continue
+            seq[k] = (c.getValue(Long::class.java) ?: 0L).toInt()
+        }
+        for (c in s.child("turns").children) {
+            val id = c.key ?: continue
+            val l = c.child("letter").getValue(String::class.java) ?: continue
+            turns.add(
+                Turn(
+                    id, l,
+                    (c.child("num").getValue(Long::class.java) ?: 0L).toInt(),
+                    c.child("created").getValue(Long::class.java) ?: 0L,
+                    c.child("called").getValue(Long::class.java)
+                )
+            )
+        }
+        baseTotal = (s.child("baseTotal").getValue(Long::class.java) ?: 0L).toInt()
+        baseOk = (s.child("baseOk").getValue(Long::class.java) ?: 0L).toInt()
+    }
 
     private fun toJson(): String {
         val o = JSONObject()

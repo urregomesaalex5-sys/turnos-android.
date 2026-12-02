@@ -191,7 +191,7 @@ class BubbleService : Service() {
     }
 
     private fun renderBubble() {
-        val now = System.currentTimeMillis()
+        val now = TurnStore.now()
         val count = TurnStore.waiting.size
         val late = TurnStore.lateCount(now)
         bubble.text = if (count == 0) "+" else count.toString()
@@ -246,7 +246,7 @@ class BubbleService : Service() {
         renderBubble()
         val p = panel ?: return
         p.removeAllViews()
-        val now = System.currentTimeMillis()
+        val now = TurnStore.now()
         val waiting = TurnStore.waiting
         val late = TurnStore.lateCount(now)
 
@@ -274,9 +274,10 @@ class BubbleService : Service() {
         val grid = GridLayout(this).apply { columnCount = 3 }
         for (l in TurnStore.letters) {
             val b = btn(keyText(l, "sigue $l${TurnStore.next(l)}"), Col.RED_SOFT, Col.RED) {
-                val t = TurnStore.generate(l)
-                lastMsg = "Último: ${t.code} · ${hm(t.created)}"
-                render()
+                TurnStore.generate(l) { t ->
+                    lastMsg = "Último: ${t.code} · ${hm(t.created)}"
+                    render()
+                }
             }.apply {
                 textSize = 12f
                 setPadding(dp(2), dp(8), dp(2), dp(8))

@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Firebase se activa solo cuando está el archivo google-services.json.
+// Sin él la app funciona igual, pero solo en esta tablet.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.hieloeterno.turnos"
     compileSdk = 35
@@ -30,4 +36,7 @@ android {
     }
 }
 
-// Sin librerías externas: solo Android y Kotlin.
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+    implementation("com.google.firebase:firebase-database")
+}
