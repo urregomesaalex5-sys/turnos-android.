@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "763437315098",
+    "firebase_url": "https://turnos-cav-default-rtdb.firebaseio.com",
+    "project_id": "turnos-cav",
+    "storage_bucket": "turnos-cav.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:763437315098:android:311c1fa10c0fa5f84a0da3",
+        "android_client_info": {
+          "package_name": "com.hieloeterno.turnos"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCbrhmeiQP_Yp-gtF9OK7U-wAuaOcjwYXc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
