@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Tiquete blanco -->
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M30,38h48v10a6,6 0,0 0,0 12v10H30V60a6,6 0,0 0,0 -12z" />
+    <!-- Letra T -->
+    <path android:fillColor="#FFD62A1E"
+        android:pathData="M44,45h20v5h-7.5v14h-5V50H44z" />
+</vector>

@@ -1,0 +1,356 @@
+package com.hieloeterno.turnos
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.widget.GridLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlin.math.abs
+
+/**
+ * La burbuja flotante: un círculo rojo que queda encima de cualquier app.
+ * Al tocarlo se abre un panel con las letras (para sacar turnos) y la
+ * lista de espera con el límite de 15 minutos.
+ */
+class BubbleService : Service() {
+
+    companion object {
+        @Volatile var running = false
+        private const val CHANNEL = "burbuja"
+        private const val ACTION_STOP = "com.hieloeterno.turnos.STOP"
+    }
+
+    private lateinit var wm: WindowManager
+    private lateinit var bubble: TextView
+    private lateinit var bubbleLp: WindowManager.LayoutParams
+    private var panel: LinearLayout? = null
+    private var panelLp: WindowManager.LayoutParams? = null
+    private var tab = 0 // 0 = generar, 1 = espera
+    private var lastMsg = "Toca una letra para sacar el siguiente turno."
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            render()
+            handler.postDelayed(this, 15_000)
+        }
+    }
+    private val listener: () -> Unit = { render() }
+
+    private val bubbleSize get() = dp(60)
+    private val panelWidth get() = dp(292)
+    private val screenW get() = resources.displayMetrics.widthPixels
+    private val screenH get() = resources.displayMetrics.heightPixels
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        TurnStore.init(this)
+        startAsForeground()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        createBubble()
+        TurnStore.addListener(listener)
+        running = true
+        handler.post(tick)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        TurnStore.removeListener(listener)
+        closePanel()
+        try { wm.removeView(bubble) } catch (_: Exception) {}
+        super.onDestroy()
+    }
+
+    // ---------------- Notificación (obligatoria para seguir activa) ----------------
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Burbuja de turnos", NotificationManager.IMPORTANCE_LOW)
+        )
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, BubbleService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Burbuja de turnos activa")
+            .setContentText("Toca para abrir la app")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat), "Quitar burbuja", stop
+                ).build()
+            )
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(1, n)
+        }
+    }
+
+    // ---------------- Burbuja ----------------
+
+    private fun overlayParams(w: Int, h: Int) = WindowManager.LayoutParams(
+        w, h,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START }
+
+    private fun createBubble() {
+        bubble = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 22f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+        }
+        bubbleLp = overlayParams(bubbleSize, bubbleSize).apply {
+            x = screenW - bubbleSize - dp(8)
+            y = dp(180)
+        }
+        wm.addView(bubble, bubbleLp)
+
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+        bubble.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = bubbleLp.x; startY = bubbleLp.y
+                    touchX = e.rawX; touchY = e.rawY
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (e.rawX - touchX).toInt()
+                    val dy = (e.rawY - touchY).toInt()
+                    if (abs(dx) > slop || abs(dy) > slop) moved = true
+                    if (moved) {
+                        bubbleLp.x = startX + dx
+                        bubbleLp.y = startY + dy
+                        wm.updateViewLayout(bubble, bubbleLp)
+                        positionPanel()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) snapToEdge() else { v.performClick(); togglePanel() }
+                    true
+                }
+                else -> false
+            }
+        }
+        renderBubble()
+    }
+
+    /** Al soltarla, se pega al borde más cercano. */
+    private fun snapToEdge() {
+        bubbleLp.x = if (bubbleLp.x + bubbleSize / 2 < screenW / 2) dp(8) else screenW - bubbleSize - dp(8)
+        bubbleLp.y = bubbleLp.y.coerceIn(dp(24), (screenH - bubbleSize - dp(24)).coerceAtLeast(dp(24)))
+        wm.updateViewLayout(bubble, bubbleLp)
+        positionPanel()
+    }
+
+    private fun renderBubble() {
+        val now = System.currentTimeMillis()
+        val count = TurnStore.waiting.size
+        val late = TurnStore.lateCount(now)
+        bubble.text = if (count == 0) "+" else count.toString()
+        bubble.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Col.RED)
+            // Anillo amarillo si alguien pasó los 15 minutos
+            setStroke(dp(if (late > 0) 5 else 2), if (late > 0) Col.WARN else Color.WHITE)
+        }
+    }
+
+    // ---------------- Panel ----------------
+
+    private fun togglePanel() {
+        if (panel == null) openPanel() else closePanel()
+    }
+
+    private fun openPanel() {
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Col.CARD, dp(18).toFloat(), dp(1), Col.LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+        }
+        val lp = overlayParams(panelWidth, WindowManager.LayoutParams.WRAP_CONTENT)
+        panel = p
+        panelLp = lp
+        wm.addView(p, lp)
+        positionPanel()
+        render()
+    }
+
+    private fun closePanel() {
+        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        panel = null
+        panelLp = null
+    }
+
+    /** Pone el panel al lado de la burbuja, hacia el centro de la pantalla. */
+    private fun positionPanel() {
+        val p = panel ?: return
+        val lp = panelLp ?: return
+        lp.x = if (bubbleLp.x + bubbleSize / 2 > screenW / 2)
+            (bubbleLp.x - panelWidth - dp(8)).coerceAtLeast(0)
+        else
+            (bubbleLp.x + bubbleSize + dp(8)).coerceAtMost((screenW - panelWidth).coerceAtLeast(0))
+        lp.y = bubbleLp.y.coerceAtMost(screenH - dp(460)).coerceAtLeast(dp(24))
+        try { wm.updateViewLayout(p, lp) } catch (_: Exception) {}
+    }
+
+    private fun render() {
+        if (!::bubble.isInitialized) return
+        renderBubble()
+        val p = panel ?: return
+        p.removeAllViews()
+        val now = System.currentTimeMillis()
+        val waiting = TurnStore.waiting
+        val late = TurnStore.lateCount(now)
+
+        // Encabezado
+        val head = row()
+        head.addView(label("Turnos", 18f, Col.INK, true), lp(0, WRAP, 1f))
+        head.addView(btn("Abrir app", Col.BG, Col.INK) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            closePanel()
+        }.apply { textSize = 13f })
+        head.addView(btn("×", Col.CARD, Col.MUTE) { closePanel() }.apply { textSize = 22f })
+        p.addView(head)
+
+        // Pestañas
+        val tabs = row().apply { setPadding(0, dp(6), 0, dp(8)) }
+        val waitLabel = "Espera (${waiting.size})" + if (late > 0) " · $late tarde" else ""
+        tabs.addView(tabBtn("Generar", tab == 0) { tab = 0; render() }, lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
+        tabs.addView(tabBtn(waitLabel, tab == 1) { tab = 1; render() }, lp(0, WRAP, 1f))
+        p.addView(tabs)
+
+        if (tab == 0) renderGenerate(p) else renderWaiting(p, waiting, late, now)
+    }
+
+    private fun renderGenerate(p: LinearLayout) {
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        for (l in TurnStore.letters) {
+            val b = btn(keyText(l, "sigue $l${TurnStore.next(l)}"), Col.RED_SOFT, Col.RED) {
+                val t = TurnStore.generate(l)
+                lastMsg = "Último: ${t.code} · ${hm(t.created)}"
+                render()
+            }.apply {
+                textSize = 12f
+                setPadding(dp(2), dp(8), dp(2), dp(8))
+            }
+            grid.addView(b, GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED, 1f),
+                GridLayout.spec(GridLayout.UNDEFINED, 1f)
+            ).apply {
+                width = 0
+                setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
+        }
+        if (TurnStore.letters.isEmpty()) grid.addView(label("No hay letras. Añádelas en la app.", 14f, Col.MUTE))
+        p.addView(grid)
+        p.addView(label(lastMsg, 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, 0) })
+        TurnStore.undoLabel?.let { u ->
+            p.addView(btn("Deshacer: $u", Col.BG, Col.INK) { TurnStore.undo() }.apply { textSize = 13f },
+                lp(MATCH, WRAP).apply { topMargin = dp(8) })
+        }
+    }
+
+    private fun renderWaiting(p: LinearLayout, waiting: List<Turn>, late: Int, now: Long) {
+        // Nivel de servicio
+        val lv = TurnStore.level()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Col.BG, dp(12).toFloat())
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        val top = row()
+        top.addView(label(pctText(lv.pct), 26f, levelColor(lv.pct), true), lp(0, WRAP, 1f))
+        top.addView(label("nivel de\nservicio", 12f, Col.MUTE))
+        box.addView(top)
+        val base = if (TurnStore.baseTotal > 0) " (incluye ${TurnStore.baseTotal} de antes)" else ""
+        box.addView(label("${lv.ok} de ${lv.total} a tiempo$base", 12f, Col.INK))
+        box.addView(label(levelDetail(lv), 12f, Col.MUTE))
+        p.addView(box, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
+
+        val sum = "${waiting.size} en espera · límite 15 min" + if (late > 0) " · $late pasados" else ""
+        p.addView(label(sum, 13f, if (late > 0) Col.RED else Col.MUTE, late > 0).apply { setPadding(dp(2), 0, 0, dp(6)) })
+        if (waiting.isEmpty()) {
+            p.addView(label("Nadie esperando.", 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, dp(8)) })
+            return
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (t in waiting) {
+            val w = now - t.created
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val r = row()
+            r.addView(label(t.code, 20f, Col.INK, true), lp(dp(64), WRAP))
+            val txt = hm(t.created) + " · " + (if (w > TurnStore.LIMIT_MS) "excedido " else "") + dur(w)
+            r.addView(label(txt, 13f, waitColor(w), w > TurnStore.LIMIT_MS), lp(0, WRAP, 1f))
+            r.addView(btn("Llamar", Col.RED, Color.WHITE) { TurnStore.call(t.id) }.apply {
+                textSize = 13f
+                minHeight = dp(38); minimumHeight = dp(38)
+            })
+            item.addView(r)
+            item.addView(waitBar(w), lp(MATCH, dp(6)).apply { topMargin = dp(4) })
+            list.addView(item)
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(list)
+        val h = if (waiting.size > 4) dp(300) else WRAP
+        p.addView(scroll, lp(MATCH, h))
+    }
+
+    private fun tabBtn(text: String, on: Boolean, click: () -> Unit) =
+        btn(text, if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK, click).apply { textSize = 13f }
+
+    private fun row() = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+    }
+}
