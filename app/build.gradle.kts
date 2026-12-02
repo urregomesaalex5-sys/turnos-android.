@@ -21,6 +21,22 @@ android {
         versionName = "1.0"
     }
 
+    // Firma fija desde los secretos de GitHub: así cada versión nueva se instala
+    // encima de la anterior sin desinstalar y sin perder los datos.
+    val ks = file("turnos.keystore")
+    val ksPass = System.getenv("KEYSTORE_PASSWORD")
+    if (ks.exists() && !ksPass.isNullOrEmpty()) {
+        signingConfigs {
+            create("turnos") {
+                storeFile = ks
+                storePassword = ksPass
+                keyAlias = "turnos"
+                keyPassword = ksPass
+            }
+        }
+        buildTypes.getByName("debug").signingConfig = signingConfigs.getByName("turnos")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

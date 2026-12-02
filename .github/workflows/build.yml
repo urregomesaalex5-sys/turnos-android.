@@ -18,7 +18,20 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Preparar firma
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | tr -d ' \n\r' | base64 -d > app/turnos.keystore
+            echo "Firma fija lista"
+          else
+            echo "::warning::Falta el secreto KEYSTORE_B64: esta versión no se podrá instalar encima de la anterior"
+          fi
+
       - name: Compilar
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
