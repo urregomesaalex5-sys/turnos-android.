@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -19,8 +22,19 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk Turnos.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: Turnos-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Turnos.apk
+
+      # Publica el APK en "Releases" con un enlace fijo para descargarlo desde el celular:
+      # https://github.com/<usuario>/<repo>/releases/latest/download/Turnos.apk
+      - name: Publicar descarga
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete app -y --cleanup-tag || true
+          gh release create app Turnos.apk --title "Turnos (última versión)" \
+            --notes "Descarga Turnos.apk e instálalo en el celular. Compilado del commit ${GITHUB_SHA::7}."
