@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            TurnStore.checkDay()
             render()
             handler.postDelayed(this, 15_000)
         }
@@ -45,6 +46,11 @@ class MainActivity : Activity() {
     private lateinit var newLetter: EditText
     private lateinit var seqSpinner: Spinner
     private lateinit var seqNum: EditText
+    private lateinit var estChips: LinearLayout
+    private lateinit var estTell: TextView
+    private lateinit var estExact: TextView
+    private lateinit var estDetail: TextView
+    private var estLetter: String? = null
     private lateinit var syncStatus: TextView
     private lateinit var syncHelp: TextView
     private lateinit var syncRow: LinearLayout
@@ -75,7 +81,6 @@ class MainActivity : Activity() {
         shownUndo = TurnStore.undoVersion
         window.statusBarColor = Col.RED
         setContentView(build())
-        TurnStore.addListener(listener)
         render()
     }
 
@@ -85,11 +90,14 @@ class MainActivity : Activity() {
             pendingBubble = false
             startBubble()
         }
+        // Solo se redibuja mientras la pantalla está a la vista.
+        TurnStore.addListener(listener)
         handler.post(tick)
     }
 
     override fun onPause() {
         super.onPause()
+        TurnStore.removeListener(listener)
         handler.removeCallbacks(tick)
     }
 
@@ -122,6 +130,10 @@ class MainActivity : Activity() {
         head.addView(stats)
         bubbleBtn = btn("Activar burbuja flotante", Color.WHITE, Col.RED) { toggleBubble() }
         head.addView(bubbleBtn, lp(MATCH, WRAP))
+        head.addView(btn("Historial y gráficas", Col.RED, Color.WHITE) {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        }.apply { background = rounded(Col.RED, dp(10).toFloat(), dp(2), Color.WHITE) },
+            lp(MATCH, WRAP).apply { topMargin = dp(8) })
         col.addView(head)
 
         val body = LinearLayout(this).apply {
@@ -153,6 +165,27 @@ class MainActivity : Activity() {
         editRow.addView(btn("Añadir", Col.INK, Color.WHITE) { addLetter() })
         body.addView(editRow)
         body.addView(label("Mantén presionada una letra para quitarla.", 13f, Col.MUTE).also { it.tag = "editHint" })
+
+        // Calculadora de espera
+        val estBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Col.CARD, dp(12).toFloat(), dp(1), Col.LINE)
+            setPadding(dp(12), dp(10), dp(12), dp(12))
+        }
+        estBox.addView(label("Calcular espera para un cliente", 16f, Col.INK, true))
+        estBox.addView(label("Elige la letra que le vas a dar.", 13f, Col.MUTE))
+        val estScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        estChips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
+        estScroll.addView(estChips)
+        estBox.addView(estScroll)
+        estTell = label("", 30f, Col.INK, true)
+        estBox.addView(label("Dígale al cliente:", 13f, Col.MUTE))
+        estBox.addView(estTell)
+        estExact = label("", 15f, Col.INK, true).apply { setPadding(0, dp(6), 0, 0) }
+        estBox.addView(estExact)
+        estDetail = label("", 13f, Col.MUTE)
+        estBox.addView(estDetail)
+        body.addView(estBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
         // ¿En qué turno vamos?
         val seqBox = LinearLayout(this).apply {
@@ -259,14 +292,16 @@ class MainActivity : Activity() {
         body.addView(calledList)
 
         // Nuevo día
-        body.addView(btn("Nuevo día (reiniciar todo)", Col.CARD, Col.INK) {
+        body.addView(label("Cada día empieza solo desde cero a medianoche; los días anteriores quedan en el historial.", 13f, Col.MUTE)
+            .apply { setPadding(0, dp(26), 0, 0) })
+        body.addView(btn("Borrar los turnos de hoy", Col.CARD, Col.INK) {
             AlertDialog.Builder(this)
-                .setTitle("¿Nuevo día?")
-                .setMessage("Se borran todos los turnos y la numeración vuelve a empezar en 1.")
+                .setTitle("¿Borrar los turnos de hoy?")
+                .setMessage("Se borran los turnos de hoy y la numeración vuelve a empezar en 1. Los días anteriores no se tocan.")
                 .setPositiveButton("Sí, reiniciar") { _, _ -> TurnStore.resetDay() }
                 .setNegativeButton("Cancelar", null)
                 .show()
-        }, lp(MATCH, WRAP).apply { topMargin = dp(26) })
+        }, lp(MATCH, WRAP).apply { topMargin = dp(6) })
 
         // Barra de deshacer
         undoBar = row().apply {
@@ -308,10 +343,16 @@ class MainActivity : Activity() {
         // Teclas de letras
         keys.removeAllViews()
         for (l in TurnStore.letters) {
-            val small = if (editing) "mantén para quitar" else "${TurnStore.waitingCount(l)} esp · sigue $l${TurnStore.next(l)}"
+            val busy = l in TurnStore.pending
+            val small = when {
+                editing -> "mantén para quitar"
+                busy -> "sacando turno…"
+                else -> "${TurnStore.waitingCount(l)} esp · sigue $l${TurnStore.next(l)}"
+            }
             val b = btn(keyText(l, small), Col.CARD, Col.RED) {
-                if (!editing) TurnStore.generate(l)
+                if (!editing && l !in TurnStore.pending) TurnStore.generate(l)
             }.apply {
+                if (busy) alpha = 0.55f
                 background = rounded(Col.CARD, dp(12).toFloat(), dp(1), if (editing) Col.RED else Col.LINE)
                 textSize = 12f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
@@ -339,6 +380,21 @@ class MainActivity : Activity() {
         editRow.visibility = if (editing) View.VISIBLE else View.GONE
         (window.decorView.findViewWithTag<View>("editHint"))?.visibility = if (editing) View.VISIBLE else View.GONE
         (window.decorView.findViewWithTag<Button>("editBtn"))?.text = if (editing) "Listo" else "Editar letras"
+
+        // Calculadora de espera
+        estChips.removeAllViews()
+        if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
+        for (opt in listOf<String?>(null) + TurnStore.letters) {
+            val on = opt == estLetter
+            estChips.addView(btn(opt ?: "Todas", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
+                estLetter = opt; render()
+            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        val est = TurnStore.estimate(estLetter)
+        estTell.text = "${est.tellLow} a ${est.tellHigh} minutos"
+        val (ex, det) = estimateLines(est)
+        estExact.text = ex
+        estDetail.text = det + if (!est.enoughData) "\nCon pocos datos se usa 10 min de base." else ""
 
         // Selector de letra para "¿En qué turno vamos?"
         if (spinnerLetters != TurnStore.letters) {
@@ -396,10 +452,10 @@ class MainActivity : Activity() {
         }
 
         // Llamados
-        calledTitle.text = "Llamados (${called.size})"
+        calledTitle.text = if (called.size > 20) "Llamados (${called.size}, últimos 20)" else "Llamados (${called.size})"
         calledList.removeAllViews()
         if (called.isEmpty()) calledList.addView(empty("Aquí aparecen los turnos llamados con su hora."))
-        for (t in called) {
+        for (t in called.take(20)) {
             val c = t.called ?: continue
             val meta = "Generado ${hm(t.created)} · Llamado ${hm(c)}\nesperó ${dur(c - t.created)}"
             calledList.addView(card(t.code, meta, Col.OK, null, false, t.id))

@@ -47,10 +47,21 @@ class BubbleService : Service() {
     private var panelLp: WindowManager.LayoutParams? = null
     private var tab = 0 // 0 = generar, 1 = espera
     private var lastMsg = "Toca una letra para sacar el siguiente turno."
+    private var estLetter: String? = null
+    private var clockView: TextView? = null
+    /** Reloj con segundero: solo corre mientras el panel está abierto. */
+    private val secTick = object : Runnable {
+        override fun run() {
+            val c = clockView ?: return
+            c.text = clock(TurnStore.now())
+            handler.postDelayed(this, 1000 - (TurnStore.now() % 1000))
+        }
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
+            TurnStore.checkDay()
             render()
             handler.postDelayed(this, 15_000)
         }
@@ -224,6 +235,8 @@ class BubbleService : Service() {
     }
 
     private fun closePanel() {
+        handler.removeCallbacks(secTick)
+        clockView = null
         panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         panel = null
         panelLp = null
@@ -250,9 +263,15 @@ class BubbleService : Service() {
         val waiting = TurnStore.waiting
         val late = TurnStore.lateCount(now)
 
-        // Encabezado
+        // Encabezado: reloj con segundero, Abrir app y cerrar
         val head = row()
-        head.addView(label("Turnos", 18f, Col.INK, true), lp(0, WRAP, 1f))
+        val cv = label(clock(TurnStore.now()), 19f, Col.INK, true).apply {
+            fontFeatureSettings = "tnum"
+        }
+        clockView = cv
+        head.addView(cv, lp(0, WRAP, 1f))
+        handler.removeCallbacks(secTick)
+        handler.post(secTick)
         head.addView(btn("Abrir app", Col.BG, Col.INK) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             closePanel()
@@ -262,23 +281,30 @@ class BubbleService : Service() {
 
         // Pestañas
         val tabs = row().apply { setPadding(0, dp(6), 0, dp(8)) }
-        val waitLabel = "Espera (${waiting.size})" + if (late > 0) " · $late tarde" else ""
-        tabs.addView(tabBtn("Generar", tab == 0) { tab = 0; render() }, lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
-        tabs.addView(tabBtn(waitLabel, tab == 1) { tab = 1; render() }, lp(0, WRAP, 1f))
+        val waitLabel = "Espera ${waiting.size}" + if (late > 0) " · $late!" else ""
+        tabs.addView(tabBtn("Generar", tab == 0) { tab = 0; render() }, lp(0, WRAP, 1f).apply { marginEnd = dp(4) })
+        tabs.addView(tabBtn(waitLabel, tab == 1) { tab = 1; render() }, lp(0, WRAP, 1.1f).apply { marginEnd = dp(4) })
+        tabs.addView(tabBtn("Calcular", tab == 2) { tab = 2; render() }, lp(0, WRAP, 1f))
         p.addView(tabs)
 
-        if (tab == 0) renderGenerate(p) else renderWaiting(p, waiting, late, now)
+        when (tab) {
+            0 -> renderGenerate(p)
+            1 -> renderWaiting(p, waiting, late, now)
+            else -> renderEstimate(p)
+        }
     }
 
     private fun renderGenerate(p: LinearLayout) {
         val grid = GridLayout(this).apply { columnCount = 3 }
         for (l in TurnStore.letters) {
-            val b = btn(keyText(l, "sigue $l${TurnStore.next(l)}"), Col.RED_SOFT, Col.RED) {
-                TurnStore.generate(l) { t ->
+            val busy = l in TurnStore.pending
+            val b = btn(keyText(l, if (busy) "sacando…" else "sigue $l${TurnStore.next(l)}"), Col.RED_SOFT, Col.RED) {
+                if (l !in TurnStore.pending) TurnStore.generate(l) { t ->
                     lastMsg = "Último: ${t.code} · ${hm(t.created)}"
                     render()
                 }
             }.apply {
+                if (busy) alpha = 0.55f
                 textSize = 12f
                 setPadding(dp(2), dp(8), dp(2), dp(8))
             }
@@ -292,7 +318,14 @@ class BubbleService : Service() {
         }
         if (TurnStore.letters.isEmpty()) grid.addView(label("No hay letras. Añádelas en la app.", 14f, Col.MUTE))
         p.addView(grid)
-        p.addView(label(lastMsg, 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, 0) })
+        if (TurnStore.pending.isNotEmpty()) {
+            val r = row().apply { setPadding(dp(2), dp(8), 0, 0) }
+            r.addView(spinner())
+            r.addView(label("  Sacando turno… (la conexión está lenta)", 13f, Col.MUTE))
+            p.addView(r)
+        } else {
+            p.addView(label(lastMsg, 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, 0) })
+        }
         TurnStore.undoLabel?.let { u ->
             p.addView(btn("Deshacer: $u", Col.BG, Col.INK) { TurnStore.undo() }.apply { textSize = 13f },
                 lp(MATCH, WRAP).apply { topMargin = dp(8) })
@@ -345,6 +378,35 @@ class BubbleService : Service() {
         scroll.addView(list)
         val h = if (waiting.size > 4) dp(300) else WRAP
         p.addView(scroll, lp(MATCH, h))
+    }
+
+    private fun renderEstimate(p: LinearLayout) {
+        p.addView(label("¿Qué letra le vas a dar?", 13f, Col.MUTE))
+        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chips = row().apply { setPadding(0, dp(4), 0, dp(6)) }
+        if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
+        for (opt in listOf<String?>(null) + TurnStore.letters) {
+            val on = opt == estLetter
+            chips.addView(btn(opt ?: "Todas", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
+                estLetter = opt; render()
+            }.apply { textSize = 13f; minHeight = dp(38); minimumHeight = dp(38) },
+                lp(WRAP, WRAP).apply { marginEnd = dp(4) })
+        }
+        hs.addView(chips)
+        p.addView(hs)
+        val e = TurnStore.estimate(estLetter)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Col.RED_SOFT, dp(12).toFloat())
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+        }
+        box.addView(label("Dígale al cliente", 12f, Col.RED))
+        box.addView(label("${e.tellLow} a ${e.tellHigh} min", 28f, Col.RED, true))
+        p.addView(box, lp(MATCH, WRAP))
+        val (ex, det) = estimateLines(e)
+        p.addView(label(ex, 15f, Col.INK, true).apply { setPadding(dp(2), dp(8), 0, 0) })
+        p.addView(label(det + if (!e.enoughData) "\nCon pocos datos se usa 10 min de base." else "", 12f, Col.MUTE)
+            .apply { setPadding(dp(2), dp(2), 0, 0) })
     }
 
     private fun tabBtn(text: String, on: Boolean, click: () -> Unit) =

@@ -27,6 +27,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false"
+            android:label="Historial" />
+
         <service
             android:name=".BubbleService"
             android:exported="false"
