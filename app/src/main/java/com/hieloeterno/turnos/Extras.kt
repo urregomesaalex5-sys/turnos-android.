@@ -16,48 +16,70 @@ import kotlin.math.floor
 
 // ======================= 1. Alerta antes de los 15 minutos =======================
 
-/** Avisa cuando un turno en espera llega a 12 minutos, para alcanzar a llamarlo a tiempo. */
+/**
+ * Solo dos avisos por turno: amarillo cuando le faltan 5 minutos (10 min de espera)
+ * y rojo cuando se vence (más de 15 min). Cada uno vibra una sola vez.
+ */
 object Alerts {
-    const val RISK_MS = 12 * 60_000L
-    private val warned = mutableSetOf<String>()
-    private var lastBuzz = 0L
+    const val WARN_MS = TurnStore.LIMIT_MS - 5 * 60_000L
+    private val stageOf = mutableMapOf<String, Int>()
 
-    /** Turnos en espera que ya pasaron los 12 minutos (en riesgo o ya tarde). */
-    fun atRisk(now: Long = TurnStore.now()): List<Turn> =
-        TurnStore.waiting.filter { now - it.created >= RISK_MS }
-
-    /** Vibra una vez por cada turno nuevo que entra en riesgo. Devuelve los nuevos. */
-    fun check(ctx: Context): List<Turn> {
-        val now = TurnStore.now()
-        val waitingIds = TurnStore.waiting.map { it.id }.toSet()
-        warned.retainAll(waitingIds)
-        val fresh = TurnStore.waiting.filter {
-            val w = now - it.created
-            w >= RISK_MS && w <= TurnStore.LIMIT_MS && it.id !in warned
+    /** 0 = bien, 1 = faltan 5 min o menos, 2 = vencido. */
+    fun stage(t: Turn, now: Long): Int {
+        val w = now - t.created
+        return when {
+            w > TurnStore.LIMIT_MS -> 2
+            w >= WARN_MS -> 1
+            else -> 0
         }
-        if (fresh.isNotEmpty()) {
-            fresh.forEach { warned.add(it.id) }
-            if (now - lastBuzz > 3000) { lastBuzz = now; buzz(ctx) }
-        }
-        return fresh
     }
 
-    private fun buzz(ctx: Context) {
+    fun warning(now: Long = TurnStore.now()) = TurnStore.waiting.filter { stage(it, now) == 1 }
+    fun overdue(now: Long = TurnStore.now()) = TurnStore.waiting.filter { stage(it, now) == 2 }
+
+    /** Vibra cuando un turno pasa a amarillo o a rojo. Devuelve true si hubo aviso nuevo. */
+    fun check(ctx: Context): Boolean {
+        val now = TurnStore.now()
+        val ids = TurnStore.waiting.map { it.id }.toSet()
+        stageOf.keys.retainAll(ids)
+        var newStage = 0
+        for (t in TurnStore.waiting) {
+            val st = stage(t, now)
+            if (st > (stageOf[t.id] ?: 0)) {
+                stageOf[t.id] = st
+                newStage = maxOf(newStage, st)
+            }
+        }
+        if (newStage > 0) buzz(ctx, newStage)
+        return newStage > 0
+    }
+
+    private fun buzz(ctx: Context, st: Int) {
         try {
             val v: Vibrator? = if (Build.VERSION.SDK_INT >= 31)
                 (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
             else @Suppress("DEPRECATION") (ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator)
-            v?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180, 120, 380), -1))
+            // Amarillo: una vibración corta. Vencido: dos largas.
+            val pattern = if (st == 1) longArrayOf(0, 250) else longArrayOf(0, 450, 200, 450)
+            v?.vibrate(VibrationEffect.createWaveform(pattern, -1))
         } catch (_: Exception) {}
     }
 
-    fun riskText(list: List<Turn>, now: Long = TurnStore.now()): String {
-        if (list.isEmpty()) return ""
-        val first = list.first()
-        val left = (TurnStore.LIMIT_MS - (now - first.created)) / 60_000L
-        return if (list.size == 1)
-            if (left > 0) "¡${first.code} se pasa de 15 min en ${left + 1} min!" else "¡${first.code} ya pasó los 15 min!"
-        else "¡${list.size} turnos están por pasar o ya pasaron los 15 min! (el primero: ${first.code})"
+    /** Texto del aviso y si es rojo (vencido) o amarillo; null si no hay nada que avisar. */
+    fun banner(now: Long = TurnStore.now()): Pair<String, Boolean>? {
+        val red = overdue(now)
+        val yellow = warning(now)
+        if (red.isNotEmpty()) {
+            val codes = red.take(4).joinToString(", ") { it.code } + if (red.size > 4) "…" else ""
+            return Pair(if (red.size == 1) "Vencido: $codes pasó los 15 min" else "Vencidos: $codes pasaron los 15 min", true)
+        }
+        if (yellow.isNotEmpty()) {
+            val first = yellow.first()
+            val left = ((TurnStore.LIMIT_MS - (now - first.created)) / 60_000L + 1).coerceIn(1, 5)
+            val more = if (yellow.size > 1) " (y ${yellow.size - 1} más)" else ""
+            return Pair("A ${first.code} le faltan $left min para vencerse$more", false)
+        }
+        return null
     }
 }
 

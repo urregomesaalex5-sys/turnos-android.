@@ -70,11 +70,10 @@ class BubbleService : Service() {
     /** Revisa cada 5 s si algún turno llegó a 12 min (vibra y hace latir la burbuja). */
     private val alertTick = object : Runnable {
         override fun run() {
-            if (Alerts.check(this@BubbleService).isNotEmpty() && panel != null) render() else renderBubble()
+            if (Alerts.check(this@BubbleService) && panel != null) render() else renderBubble()
             handler.postDelayed(this, 5_000)
         }
     }
-    private var pulse: android.animation.ObjectAnimator? = null
 
     private val bubbleSize get() = dp(60)
     private val panelWidth get() = dp(292)
@@ -104,7 +103,6 @@ class BubbleService : Service() {
     }
 
     override fun onDestroy() {
-        pulse?.cancel()
         running = false
         handler.removeCallbacksAndMessages(null)
         TurnStore.removeListener(listener)
@@ -214,29 +212,15 @@ class BubbleService : Service() {
     private fun renderBubble() {
         val now = TurnStore.now()
         val count = TurnStore.waiting.size
-        val late = TurnStore.lateCount(now)
-        val risk = Alerts.atRisk(now).isNotEmpty()
+        val warn = Alerts.warning(now).isNotEmpty()
+        val over = Alerts.overdue(now).isNotEmpty()
         bubble.text = if (count == 0) "+" else count.toString()
+        // Amarillo: a alguien le faltan 5 min. Rojo oscuro con borde grueso: hay vencidos.
+        bubble.setTextColor(if (warn && !over) Col.INK else Color.WHITE)
         bubble.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
-            setColor(if (risk && late == 0) Col.WARN else Col.RED)
-            // Anillo amarillo si alguien está por pasar o ya pasó los 15 minutos
-            setStroke(dp(if (risk) 5 else 2), if (risk) (if (late > 0) Col.WARN else Col.RED) else Color.WHITE)
-        }
-        // La burbuja late mientras haya turnos en riesgo
-        if (risk && pulse == null) {
-            pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                bubble,
-                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.35f)
-            ).apply {
-                duration = 450
-                repeatCount = android.animation.ValueAnimator.INFINITE
-                repeatMode = android.animation.ValueAnimator.REVERSE
-                start()
-            }
-        } else if (!risk && pulse != null) {
-            pulse?.cancel(); pulse = null
-            bubble.alpha = 1f
+            setColor(when { over -> Col.RED; warn -> Col.WARN; else -> Col.RED })
+            setStroke(dp(if (over) 5 else 2), if (over) Col.INK else Color.WHITE)
         }
     }
 
@@ -375,10 +359,9 @@ class BubbleService : Service() {
         box.addView(label(levelDetail(lv), 12f, Col.MUTE))
         box.addView(label(Goal.text(lv, Goal.get(this)), 12f, Col.INK, true).apply { setPadding(0, dp(4), 0, 0) })
         p.addView(box, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
-        val riskList = Alerts.atRisk(now)
-        if (riskList.isNotEmpty()) {
-            p.addView(label(Alerts.riskText(riskList, now), 14f, Color.WHITE, true).apply {
-                background = rounded(Col.RED, dp(10).toFloat())
+        Alerts.banner(now)?.let { (txt, red) ->
+            p.addView(label(txt, 14f, if (red) Color.WHITE else Col.INK, true).apply {
+                background = rounded(if (red) Col.RED else Col.WARN, dp(10).toFloat())
                 setPadding(dp(10), dp(8), dp(10), dp(8))
             }, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
         }

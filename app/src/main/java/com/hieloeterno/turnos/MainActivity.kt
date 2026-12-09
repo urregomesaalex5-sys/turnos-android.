@@ -54,11 +54,12 @@ class MainActivity : Activity() {
     private lateinit var goalChips: LinearLayout
     private lateinit var goalText: TextView
     private lateinit var riskBanner: TextView
+    private var riskText = ""
     /** Cada 5 s revisa si un turno llegó a 12 min (si la burbuja está activa, avisa ella). */
     private val alertTick = object : Runnable {
         override fun run() {
-            if (!BubbleService.running && Alerts.check(this@MainActivity).isNotEmpty()) render()
-            else if (Alerts.atRisk().isNotEmpty() != (riskBanner.visibility == View.VISIBLE)) render()
+            if (!BubbleService.running && Alerts.check(this@MainActivity)) render()
+            else if (riskText != (Alerts.banner()?.first ?: "")) render()
             handler.postDelayed(this, 5_000)
         }
     }
@@ -488,9 +489,14 @@ class MainActivity : Activity() {
         goalText.setTextColor(if (lv.pct != null && lv.pct + 1e-9 >= goal) Col.OK else Col.RED)
 
         // Aviso de turnos por pasar de 15 min
-        val risk = Alerts.atRisk(now)
-        riskBanner.visibility = if (risk.isEmpty()) View.GONE else View.VISIBLE
-        riskBanner.text = Alerts.riskText(risk, now)
+        val bn = Alerts.banner(now)
+        riskText = bn?.first ?: ""
+        riskBanner.visibility = if (bn == null) View.GONE else View.VISIBLE
+        if (bn != null) {
+            riskBanner.text = bn.first
+            riskBanner.setTextColor(if (bn.second) Color.WHITE else Col.INK)
+            riskBanner.background = rounded(if (bn.second) Col.RED else Col.WARN, dp(10).toFloat())
+        }
         clearBaseBtn.visibility = if (TurnStore.baseTotal > 0) View.VISIBLE else View.GONE
 
         // Lista de espera
