@@ -129,7 +129,7 @@ class HistoryActivity : Activity() {
 
         // Resumen
         summary.removeAllViews()
-        val lv = TurnStore.levelOf(dd.turns, dd.baseTotal, dd.baseOk)
+        val lv = TurnStore.levelOf(dd.turns, dd.baseTotal, dd.baseOk, dd.baseAt)
         val called = dd.turns.filter { it.called != null }
         val avg = TurnStore.avgWait(dd.turns)
         val maxW = called.maxOfOrNull { it.called!! - it.created }
@@ -139,7 +139,7 @@ class HistoryActivity : Activity() {
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val r1 = row(); val r2 = row()
         r1.addView(stat("Nivel de servicio", pctText(lv.pct), levelColor(lv.pct)), lp(0, WRAP, 1f))
-        r1.addView(stat("Clientes", "${dd.turns.size + dd.baseTotal}", Col.INK), lp(0, WRAP, 1f))
+        r1.addView(stat("Clientes", "${dd.baseTotal + dd.turns.count { val c = it.called; c == null || c > dd.baseAt }}", Col.INK), lp(0, WRAP, 1f))
         r2.addView(stat("Espera promedio", avg?.let { dur(it) } ?: "–", Col.INK), lp(0, WRAP, 1f))
         r2.addView(stat("Hora pico", peak?.let { "${hourText(it.key)} (${it.value.size})" } ?: "–", Col.INK), lp(0, WRAP, 1f))
         grid.addView(r1); grid.addView(r2)
@@ -147,7 +147,10 @@ class HistoryActivity : Activity() {
         val extra = buildString {
             append("${lv.ok} de ${lv.total} con 15 min o menos · ${levelDetail(lv)}")
             maxW?.let { append("\nEspera más larga: ${dur(it)}") }
-            if (dd.baseTotal > 0) append("\nIncluye ${dd.baseTotal} turnos de antes de llegar (${dd.baseOk} a tiempo).")
+            if (dd.baseTotal > 0) {
+                val desde = if (dd.baseAt > 0) " (puesta a las ${hm(dd.baseAt)})" else ""
+                append("\nIncluye una base de ${dd.baseTotal} turnos con ${dd.baseOk} a tiempo$desde.")
+            }
             val pend = dd.turns.count { it.called == null }
             if (pend > 0) append("\n$pend sin llamar.")
         }
@@ -177,7 +180,7 @@ class HistoryActivity : Activity() {
         }
 
         trend.selected = selected
-        trend.setData(days.map { it.date to TurnStore.levelOf(it.turns, it.baseTotal, it.baseOk).pct })
+        trend.setData(days.map { it.date to TurnStore.levelOf(it.turns, it.baseTotal, it.baseOk, it.baseAt).pct })
     }
 
     private fun stat(name: String, value: String, color: Int): View = LinearLayout(this).apply {

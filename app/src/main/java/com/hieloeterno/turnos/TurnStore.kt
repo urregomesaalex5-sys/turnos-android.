@@ -44,7 +44,7 @@ data class Level(
 )
 
 /** Los turnos de un día (para el historial). */
-data class DayData(val date: String, val turns: List<Turn>, val baseTotal: Int, val baseOk: Int)
+data class DayData(val date: String, val turns: List<Turn>, val baseTotal: Int, val baseOk: Int, val baseAt: Long = 0L)
 
 /**
  * Cálculo de espera para un cliente que llega ahora.
@@ -84,6 +84,12 @@ object TurnStore {
     var baseTotal = 0
         private set
     var baseOk = 0
+        private set
+    /** Hora en que se puso el % base: los turnos llamados antes ya van incluidos en él. */
+    var baseAt = 0L
+        private set
+    /** true si el total de turnos de la base lo estimó la app (la jefe solo mandó el %). */
+    var baseEst = false
         private set
 
     /** Letras que están sacando turno ahora (para mostrar "cargando"). */
@@ -136,9 +142,9 @@ object TurnStore {
     fun checkDay() {
         val today = dateOf(now())
         if (today == day) return
-        archiveLocal(day, turns.toList(), baseTotal, baseOk)
+        archiveLocal(day, turns.toList(), baseTotal, baseOk, baseAt)
         day = today
-        turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0
+        turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
         undoAction = null; undoLabel = null
         if (officeRef != null) attachDay()
         saveNow()
@@ -317,10 +323,11 @@ object TurnStore {
     fun lateCount(now: Long = now()): Int = turns.count { it.called == null && now - it.created > LIMIT_MS }
     fun avgWaitMs(): Long? = avgWait(turns)
 
-    fun level(): Level = levelOf(turns, baseTotal, baseOk)
+    fun level(): Level = levelOf(turns, baseTotal, baseOk, baseAt)
 
-    fun levelOf(list: List<Turn>, bT: Int, bO: Int): Level {
-        val waits = list.mapNotNull { t -> t.called?.let { it - t.created } }
+    /** Los turnos llamados antes de [bAt] ya están dentro de la base, así que no se cuentan dos veces. */
+    fun levelOf(list: List<Turn>, bT: Int, bO: Int, bAt: Long = 0L): Level {
+        val waits = list.mapNotNull { t -> t.called?.takeIf { it > bAt }?.let { it - t.created } }
         val m = 60_000L
         val b5 = waits.count { it <= 5 * m }
         val b10 = waits.count { it > 5 * m && it <= 10 * m }
@@ -488,39 +495,76 @@ object TurnStore {
     fun resetDay() {
         val oldTurns = turns.toList()
         val oldSeq = seq.toMap()
-        val oT = baseTotal; val oO = baseOk
-        turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0
-        commit(mapOf("turns" to null, "seq" to null, "baseTotal" to 0, "baseOk" to 0))
+        val oT = baseTotal; val oO = baseOk; val oA = baseAt; val oE = baseEst
+        turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
+        commit(mapOf("turns" to null, "seq" to null, "baseTotal" to 0, "baseOk" to 0, "baseAt" to 0L, "baseEst" to false))
         setUndo("Día reiniciado") {
             turns.clear(); turns.addAll(oldTurns)
             seq.clear(); seq.putAll(oldSeq)
-            baseTotal = oT; baseOk = oO
+            baseTotal = oT; baseOk = oO; baseAt = oA; baseEst = oE
             commit(mapOf(
                 "turns" to oldTurns.associate { it.id to turnMap(it) },
-                "seq" to oldSeq, "baseTotal" to oT, "baseOk" to oO
+                "seq" to oldSeq, "baseTotal" to oT, "baseOk" to oO, "baseAt" to oA, "baseEst" to oE
             ))
         }
     }
 
-    /** "Llegué tarde": la oficina lleva [total] turnos con [pct] % de nivel. */
-    fun setBase(total: Int, pct: Double) {
-        val oT = baseTotal; val oO = baseOk
-        baseTotal = total
-        baseOk = Math.round(total * pct / 100).toInt().coerceIn(0, total)
-        commit(mapOf("baseTotal" to baseTotal, "baseOk" to baseOk))
-        setUndo("Base: $total turnos al ${"%.2f".format(pct)} %") {
-            baseTotal = oT; baseOk = oO
-            commit(mapOf("baseTotal" to oT, "baseOk" to oO))
+    /**
+     * Pone el nivel de servicio actual (el que manda la jefe) y desde ahí sigue calculando.
+     * Si no se sabe [total], se usan los turnos que la app ya contó hoy, o una estimación
+     * por la hora y los días anteriores. Los turnos llamados antes de este momento quedan
+     * dentro de la base y no se cuentan dos veces.
+     */
+    fun setBase(total: Int?, pct: Double, onDone: (Int, Boolean) -> Unit = { _, _ -> }) {
+        val at = now()
+        if (total != null) { applyBase(total, pct, at, false); onDone(total, false); return }
+        val counted = turns.count { val c = it.called; c != null && c <= at }
+        if (counted >= 15) { applyBase(counted, pct, at, true); onDone(counted, true); return }
+        loadHistory(31) { days -> 
+            val n = maxOf(counted, estimateTurnsSoFar(days, at))
+            applyBase(n, pct, at, true)
+            onDone(n, true)
         }
     }
 
+    private fun applyBase(total: Int, pct: Double, at: Long, est: Boolean) {
+        val oT = baseTotal; val oO = baseOk; val oA = baseAt; val oE = baseEst
+        baseTotal = total
+        baseOk = Math.round(total * pct / 100).toInt().coerceIn(0, total)
+        baseAt = at
+        baseEst = est
+        commit(mapOf("baseTotal" to baseTotal, "baseOk" to baseOk, "baseAt" to at, "baseEst" to est))
+        setUndo("Base: ${"%.2f".format(pct)} %") {
+            baseTotal = oT; baseOk = oO; baseAt = oA; baseEst = oE
+            commit(mapOf("baseTotal" to oT, "baseOk" to oO, "baseAt" to oA, "baseEst" to oE))
+        }
+    }
+
+    /**
+     * Cuántos turnos suele llevar la oficina a esta hora: promedio de los días anteriores
+     * que tengan datos; si no hay, unos 25 por hora desde las 7 a. m.
+     */
+    private fun estimateTurnsSoFar(days: List<DayData>, at: Long): Int {
+        val cal = Calendar.getInstance().apply { timeInMillis = at }
+        val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        val counts = days.filter { it.date != day && it.turns.size >= 30 }.map { d ->
+            d.turns.count {
+                cal.timeInMillis = it.created
+                cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE) <= minuteOfDay
+            }
+        }.filter { it > 0 }
+        if (counts.isNotEmpty()) return counts.average().toInt().coerceAtLeast(10)
+        val hours = (minuteOfDay - 7 * 60) / 60.0
+        return (hours * 25).toInt().coerceAtLeast(10)
+    }
+
     fun clearBase() {
-        val oT = baseTotal; val oO = baseOk
-        baseTotal = 0; baseOk = 0
-        commit(mapOf("baseTotal" to 0, "baseOk" to 0))
+        val oT = baseTotal; val oO = baseOk; val oA = baseAt; val oE = baseEst
+        baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
+        commit(mapOf("baseTotal" to 0, "baseOk" to 0, "baseAt" to 0L, "baseEst" to false))
         setUndo("Base quitada") {
-            baseTotal = oT; baseOk = oO
-            commit(mapOf("baseTotal" to oT, "baseOk" to oO))
+            baseTotal = oT; baseOk = oO; baseAt = oA; baseEst = oE
+            commit(mapOf("baseTotal" to oT, "baseOk" to oO, "baseAt" to oA, "baseEst" to oE))
         }
     }
 
@@ -543,9 +587,9 @@ object TurnStore {
                 val out = mutableListOf<DayData>()
                 for (d in s.children) {
                     val date = d.key ?: continue
-                    out.add(if (date == day) DayData(day, turns.toList(), baseTotal, baseOk) else parseDay(date, d))
+                    out.add(if (date == day) DayData(day, turns.toList(), baseTotal, baseOk, baseAt) else parseDay(date, d))
                 }
-                if (out.none { it.date == day }) out.add(DayData(day, turns.toList(), baseTotal, baseOk))
+                if (out.none { it.date == day }) out.add(DayData(day, turns.toList(), baseTotal, baseOk, baseAt))
                 cb(out.sortedBy { it.date })
             }
             .addOnFailureListener { cb(local) }
@@ -558,20 +602,21 @@ object TurnStore {
             try {
                 val o = JSONObject(v)
                 out.add(DayData(k.removePrefix("day_"), turnsFromJson(o.optJSONArray("turns")),
-                    o.optInt("baseTotal", 0), o.optInt("baseOk", 0)))
+                    o.optInt("baseTotal", 0), o.optInt("baseOk", 0), o.optLong("baseAt", 0L)))
             } catch (_: Exception) {}
         }
         out.removeAll { it.date == day }
-        out.add(DayData(day, turns.toList(), baseTotal, baseOk))
+        out.add(DayData(day, turns.toList(), baseTotal, baseOk, baseAt))
         return out.sortedBy { it.date }.takeLast(maxDays)
     }
 
-    private fun archiveLocal(date: String, list: List<Turn>, bT: Int, bO: Int) {
+    private fun archiveLocal(date: String, list: List<Turn>, bT: Int, bO: Int, bAt: Long = 0L) {
         if (!::prefs.isInitialized || date.isEmpty() || (list.isEmpty() && bT == 0)) return
         val o = JSONObject()
         o.put("turns", turnsToJson(list))
         o.put("baseTotal", bT)
         o.put("baseOk", bO)
+        o.put("baseAt", bAt)
         val e = prefs.edit().putString("day_$date", o.toString())
         // Se guardan solo los últimos 60 días en la tablet.
         val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -KEEP_LOCAL_DAYS) }
@@ -586,7 +631,8 @@ object TurnStore {
         return DayData(
             date, list,
             (s.child("baseTotal").getValue(Long::class.java) ?: 0L).toInt(),
-            (s.child("baseOk").getValue(Long::class.java) ?: 0L).toInt()
+            (s.child("baseOk").getValue(Long::class.java) ?: 0L).toInt(),
+            s.child("baseAt").getValue(Long::class.java) ?: 0L
         )
     }
 
@@ -629,6 +675,8 @@ object TurnStore {
         o.put("turns", turnsToJson(turns))
         o.put("baseTotal", baseTotal)
         o.put("baseOk", baseOk)
+        o.put("baseAt", baseAt)
+        o.put("baseEst", baseEst)
         prefs.edit().putString("state", o.toString()).apply()
     }
 
@@ -641,9 +689,10 @@ object TurnStore {
         val list = turnsFromJson(o.optJSONArray("turns"))
         val bT = o.optInt("baseTotal", 0)
         val bO = o.optInt("baseOk", 0)
+        val bA = o.optLong("baseAt", 0L)
         if (savedDay.isNotEmpty() && savedDay != day) {
             // Lo guardado es de otro día: pasa al historial.
-            archiveLocal(savedDay, list, bT, bO)
+            archiveLocal(savedDay, list, bT, bO, bA)
             return
         }
         if (savedDay.isEmpty()) {
@@ -661,6 +710,8 @@ object TurnStore {
         }
         baseTotal = bT
         baseOk = bO
+        baseAt = bA
+        baseEst = o.optBoolean("baseEst", false)
     }
 
     private fun readDay(s: DataSnapshot) {
@@ -672,6 +723,8 @@ object TurnStore {
         for (c in s.child("turns").children) turnFrom(c)?.let { turns.add(it) }
         baseTotal = (s.child("baseTotal").getValue(Long::class.java) ?: 0L).toInt()
         baseOk = (s.child("baseOk").getValue(Long::class.java) ?: 0L).toInt()
+        baseAt = s.child("baseAt").getValue(Long::class.java) ?: 0L
+        baseEst = s.child("baseEst").getValue(Boolean::class.java) ?: false
     }
 
     private fun turnFrom(c: DataSnapshot): Turn? {
@@ -693,7 +746,7 @@ object TurnStore {
         val m = mutableMapOf<String, Any?>()
         if (turns.isNotEmpty()) m["turns"] = turns.associate { it.id to turnMap(it) }
         if (seq.isNotEmpty()) m["seq"] = seq.toMap()
-        if (baseTotal > 0) { m["baseTotal"] = baseTotal; m["baseOk"] = baseOk }
+        if (baseTotal > 0) { m["baseTotal"] = baseTotal; m["baseOk"] = baseOk; m["baseAt"] = baseAt; m["baseEst"] = baseEst }
         return m
     }
 

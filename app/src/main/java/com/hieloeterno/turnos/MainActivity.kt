@@ -218,19 +218,19 @@ class MainActivity : Activity() {
         lvBox.addView(levelPct)
         levelInfo = label("", 13f, Col.INK)
         lvBox.addView(levelInfo)
-        lvBox.addView(label("¿Llegaste tarde? Pon cuántos turnos lleva la oficina y su %; desde ahí sigue calculando solo.", 13f, Col.MUTE)
+        lvBox.addView(label("¿La jefe mandó el % actual, o llegaste tarde? Pon el % y la app sigue calculando desde ahí. El número de turnos es opcional: si no lo sabes, la app lo estima.", 13f, Col.MUTE)
             .apply { setPadding(0, dp(10), 0, 0) })
         val baseRow = row().apply { setPadding(0, dp(4), 0, 0) }
-        baseTotalIn = EditText(this).apply { hint = "Turnos"; inputType = InputType.TYPE_CLASS_NUMBER }
         basePctIn = EditText(this).apply {
-            hint = "% (ej. 85,5)"
+            hint = "% actual (ej. 85,5)"
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         }
-        baseRow.addView(baseTotalIn, lp(0, WRAP, 1f))
+        baseTotalIn = EditText(this).apply { hint = "Turnos (opcional)"; inputType = InputType.TYPE_CLASS_NUMBER }
         baseRow.addView(basePctIn, lp(0, WRAP, 1.2f))
+        baseRow.addView(baseTotalIn, lp(0, WRAP, 1.2f))
         baseRow.addView(btn("Poner", Col.INK, Color.WHITE) { setBase() })
         lvBox.addView(baseRow)
-        clearBaseBtn = btn("Quitar lo de antes", Col.BG, Col.INK) { TurnStore.clearBase() }
+        clearBaseBtn = btn("Quitar la base", Col.BG, Col.INK) { TurnStore.clearBase() }
         lvBox.addView(clearBaseBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
         body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
@@ -437,7 +437,12 @@ class MainActivity : Activity() {
         val lv = TurnStore.level()
         levelPct.text = pctText(lv.pct)
         levelPct.setTextColor(levelColor(lv.pct))
-        val base = if (TurnStore.baseTotal > 0) "\nIncluye ${TurnStore.baseTotal} turnos de antes (${TurnStore.baseOk} a tiempo)" else ""
+        val base = if (TurnStore.baseTotal > 0) {
+            val bp = TurnStore.baseOk * 100.0 / TurnStore.baseTotal
+            val desde = if (TurnStore.baseAt > 0) " desde las ${hm(TurnStore.baseAt)}" else ""
+            val cuantos = if (TurnStore.baseEst) "~${TurnStore.baseTotal} turnos (estimado)" else "${TurnStore.baseTotal} turnos"
+            "\nBase: ${pctText(bp)} sobre $cuantos$desde"
+        } else ""
         levelInfo.text = "${lv.ok} de ${lv.total} turnos con 15 min o menos\n${levelDetail(lv)}$base"
         clearBaseBtn.visibility = if (TurnStore.baseTotal > 0) View.VISIBLE else View.GONE
 
@@ -529,11 +534,18 @@ class MainActivity : Activity() {
     private fun setBase() {
         val total = baseTotalIn.text.toString().trim().toIntOrNull()
         val pct = basePctIn.text.toString().trim().replace("%", "").replace(",", ".").toDoubleOrNull()
-        if (total == null || total < 0 || pct == null || pct < 0 || pct > 100) {
-            toast("Escribe el total de turnos y un % entre 0 y 100")
+        val rawTotal = baseTotalIn.text.toString().trim()
+        if (pct == null || pct < 0 || pct > 100) {
+            toast("Escribe el % actual (entre 0 y 100)")
             return
         }
-        TurnStore.setBase(total, pct)
+        if (rawTotal.isNotEmpty() && (total == null || total <= 0)) {
+            toast("El número de turnos debe ser mayor que 0, o déjalo vacío")
+            return
+        }
+        TurnStore.setBase(total, pct) { n, est ->
+            toast(if (est) "Listo: ${pctText(pct)} sobre unos $n turnos (estimado)" else "Listo: ${pctText(pct)} sobre $n turnos")
+        }
         baseTotalIn.setText("")
         basePctIn.setText("")
     }
