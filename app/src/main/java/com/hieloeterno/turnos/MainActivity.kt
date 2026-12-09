@@ -253,12 +253,6 @@ class MainActivity : Activity() {
         lvBox.addView(goalChips)
         goalText = label("", 14f, Col.INK, true)
         lvBox.addView(goalText)
-
-        // Resumen para la jefe
-        lvBox.addView(btn("Enviar resumen a la jefe", Col.RED, Color.WHITE) {
-            Summary.share(this, Summary.build(todayData(), Goal.get(this), isToday = true))
-        }, lp(MATCH, WRAP).apply { topMargin = dp(12) })
-        lvBox.addView(label("Se copia el texto y se abre Compartir para mandarlo por WhatsApp.", 12f, Col.MUTE))
         body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
         // Sincronizar tablets

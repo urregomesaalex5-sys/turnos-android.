@@ -6,180 +6,155 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.view.MotionEvent
 import android.view.View
 
 /**
- * Llegadas por hora (barras) y espera promedio de esa hora (línea con puntos),
- * con la raya del límite de 15 minutos.
+ * Gráfica de barras sencilla: cada barra con su número encima y su etiqueta debajo.
+ * Puede tener una raya de referencia (por ejemplo "Límite 15 min" o "Meta 90 %").
  */
-class HourChart(ctx: Context) : View(ctx) {
-    private var counts = IntArray(24)
-    private var waits = DoubleArray(24) { -1.0 }
-    private var from = 7
-    private var to = 19
+class BarChart(ctx: Context) : View(ctx) {
+    private var labels: List<String> = emptyList()
+    private var values: List<Float> = emptyList()
+    private var colors: List<Int> = emptyList()
+    private var texts: List<String> = emptyList()
+    private var ref: Float? = null
+    private var refLabel = ""
+    private var maxV = 1f
+    var heightDp = 220
+    var onPick: ((Int) -> Unit)? = null
+    var selected = -1
 
     private val d = resources.displayMetrics.density
-    private val bar = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.RED_SOFT }
-    private val barEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.RED; style = Paint.Style.STROKE; strokeWidth = 1.5f * d }
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; style = Paint.Style.STROKE; strokeWidth = 2.5f * d }
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val limit = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Col.RED; style = Paint.Style.STROKE; strokeWidth = 1.5f * d
-        pathEffect = DashPathEffect(floatArrayOf(6 * d, 5 * d), 0f)
-    }
+    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grid = Paint().apply { color = Col.LINE; strokeWidth = 1f * d }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 11 * d }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.RED; textSize = 11 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+    private val refP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f * d
+        pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
+    }
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 12 * d; textAlign = Paint.Align.CENTER }
+    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; textSize = 13 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
+    private val refT = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * d; isFakeBoldText = true }
 
-    fun setData(list: List<Turn>) {
-        counts = IntArray(24)
-        val sum = DoubleArray(24)
-        val n = IntArray(24)
-        val cal = java.util.Calendar.getInstance()
-        for (t in list) {
-            cal.timeInMillis = t.created
-            val h = cal.get(java.util.Calendar.HOUR_OF_DAY)
-            counts[h]++
-            t.called?.let { sum[h] += (it - t.created) / 60_000.0; n[h]++ }
-        }
-        waits = DoubleArray(24) { if (n[it] > 0) sum[it] / n[it] else -1.0 }
-        val used = (0 until 24).filter { counts[it] > 0 }
-        from = (used.minOrNull() ?: 7).coerceAtMost(7)
-        to = (used.maxOrNull() ?: 19).coerceAtLeast(from + 5)
-        invalidate()
+    fun setData(
+        labels: List<String>, values: List<Float>, colors: List<Int>, texts: List<String>,
+        ref: Float? = null, refLabel: String = "", refColor: Int = Col.RED, minMax: Float = 1f
+    ) {
+        this.labels = labels; this.values = values; this.colors = colors; this.texts = texts
+        this.ref = ref; this.refLabel = refLabel
+        refP.color = refColor; refT.color = refColor
+        maxV = maxOf(minMax, values.maxOrNull() ?: 0f, ref ?: 0f) * 1.15f
+        requestLayout(); invalidate()
     }
 
-    override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(w), (230 * d).toInt())
-    }
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (heightDp * d).toInt())
 
-    override fun onDraw(c: Canvas) {
-        val left = 30 * d; val right = width - 30 * d
-        val top = 18 * d; val bottom = height - 22 * d
-        val hours = to - from + 1
-        val slot = (right - left) / hours
-        val maxC = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
-        val maxW = maxOf(20.0, waits.maxOrNull() ?: 0.0)
-
-        // Rejilla y ejes
-        for (i in 0..4) {
-            val y = bottom - (bottom - top) * i / 4
-            c.drawLine(left, y, right, y, grid)
-        }
-        txt.textAlign = Paint.Align.RIGHT
-        c.drawText("$maxC", left - 4 * d, top + 4 * d, txt)
-        c.drawText("0", left - 4 * d, bottom, txt)
-        txt.textAlign = Paint.Align.LEFT
-        c.drawText("${maxW.toInt()}m", right + 3 * d, top + 4 * d, txt)
-
-        // Barras de llegadas
-        for (i in 0 until hours) {
-            val h = from + i
-            val x0 = left + slot * i + slot * 0.15f
-            val x1 = left + slot * (i + 1) - slot * 0.15f
-            if (counts[h] > 0) {
-                val y = bottom - (bottom - top) * counts[h] / maxC
-                val r = RectF(x0, y, x1, bottom)
-                c.drawRoundRect(r, 3 * d, 3 * d, bar)
-                c.drawRoundRect(r, 3 * d, 3 * d, barEdge)
-                if (slot > 16 * d) c.drawText("${counts[h]}", (x0 + x1) / 2, y - 4 * d, num)
-            }
-            if (hours <= 14 || i % 2 == 0) {
-                txt.textAlign = Paint.Align.CENTER
-                c.drawText(hourLabel(h), (x0 + x1) / 2, bottom + 15 * d, txt)
-            }
-        }
-
-        // Raya del límite de 15 minutos
-        val yLim = (bottom - (bottom - top) * (15.0 / maxW)).toFloat()
-        val p = Path().apply { moveTo(left, yLim); lineTo(right, yLim) }
-        c.drawPath(p, limit)
-        txt.textAlign = Paint.Align.LEFT
-        txt.color = Col.RED
-        c.drawText("15 min", left + 4 * d, yLim - 4 * d, txt)
-        txt.color = Col.MUTE
-
-        // Línea de espera promedio
-        val path = Path()
-        var started = false
-        for (i in 0 until hours) {
-            val w = waits[from + i]
-            if (w < 0) continue
-            val x = left + slot * (i + 0.5f)
-            val y = (bottom - (bottom - top) * (w / maxW)).toFloat()
-            if (!started) { path.moveTo(x, y); started = true } else path.lineTo(x, y)
-        }
-        c.drawPath(path, line)
-        for (i in 0 until hours) {
-            val w = waits[from + i]
-            if (w < 0) continue
-            val x = left + slot * (i + 0.5f)
-            val y = (bottom - (bottom - top) * (w / maxW)).toFloat()
-            dot.color = waitColor((w * 60_000).toLong())
-            c.drawCircle(x, y, 5 * d, dot)
-        }
-    }
-
-    private fun hourLabel(h: Int) = when {
-        h == 0 -> "12a"
-        h < 12 -> "${h}a"
-        h == 12 -> "12m"
-        else -> "${h - 12}p"
-    }
-}
-
-/** Nivel de servicio por día (barras de colores como en el reporte). */
-class DayTrendChart(ctx: Context) : View(ctx) {
-    private var days: List<Pair<String, Double?>> = emptyList()
-    private val d = resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val grid = Paint().apply { color = Col.LINE; strokeWidth = 1f * d }
-    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 10 * d; textAlign = Paint.Align.CENTER }
-    private val val_ = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; textSize = 10 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
-    var selected: String? = null
-    var onPick: ((String) -> Unit)? = null
-
-    fun setData(list: List<Pair<String, Double?>>) {
-        days = list.takeLast(14)
-        invalidate()
-    }
-
-    override fun onMeasure(w: Int, h: Int) {
-        setMeasuredDimension(MeasureSpec.getSize(w), (150 * d).toInt())
-    }
-
-    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (e.action == android.view.MotionEvent.ACTION_UP && days.isNotEmpty()) {
-            val slot = (width - 8 * d) / days.size
-            val i = ((e.x - 4 * d) / slot).toInt().coerceIn(0, days.size - 1)
-            onPick?.invoke(days[i].first)
-            performClick()
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (onPick == null || labels.isEmpty()) return false
+        if (e.action == MotionEvent.ACTION_UP) {
+            val i = ((e.x - 6 * d) / ((width - 12 * d) / labels.size)).toInt().coerceIn(0, labels.size - 1)
+            onPick?.invoke(i); performClick()
         }
         return true
     }
-
     override fun performClick(): Boolean { super.performClick(); return true }
 
     override fun onDraw(c: Canvas) {
-        if (days.isEmpty()) return
-        val left = 4 * d; val right = width - 4 * d
-        val top = 16 * d; val bottom = height - 20 * d
-        val slot = (right - left) / days.size
-        for (p in listOf(75.0, 90.0)) {
-            val y = (bottom - (bottom - top) * p / 100).toFloat()
-            c.drawLine(left, y, right, y, grid)
-        }
-        days.forEachIndexed { i, (date, pct) ->
-            val x0 = left + slot * i + slot * 0.18f
-            val x1 = left + slot * (i + 1) - slot * 0.18f
-            if (pct != null) {
-                fill.color = levelColor(pct)
-                fill.alpha = if (selected == null || selected == date) 255 else 110
-                val y = (bottom - (bottom - top) * (pct / 100)).toFloat()
-                c.drawRoundRect(RectF(x0, y, x1, bottom), 3 * d, 3 * d, fill)
-                if (slot > 22 * d) c.drawText("${pct.toInt()}", (x0 + x1) / 2, y - 3 * d, val_)
+        if (labels.isEmpty()) return
+        val left = 6 * d; val right = width - 6 * d
+        val top = 22 * d
+        val twoLine = labels.any { it.contains('\n') }
+        val bottom = height - (if (twoLine) 34 else 20) * d
+        val slot = (right - left) / labels.size
+        val y = { v: Float -> bottom - (bottom - top) * (v / maxV) }
+        for (i in 1..3) c.drawLine(left, bottom - (bottom - top) * i / 3, right, bottom - (bottom - top) * i / 3, grid)
+        c.drawLine(left, bottom, right, bottom, grid)
+        val every = if (slot < 26 * d) 2 else 1
+        num.textSize = (if (slot < 30 * d) 11 else 13) * d
+        for (i in labels.indices) {
+            val x0 = left + slot * i + slot * 0.14f
+            val x1 = left + slot * (i + 1) - slot * 0.14f
+            val v = values.getOrElse(i) { 0f }
+            bar.color = colors.getOrElse(i) { Col.RED }
+            bar.alpha = if (selected < 0 || selected == i) 255 else 90
+            if (v > 0f) {
+                val yt = y(v)
+                c.drawRoundRect(RectF(x0, yt, x1, bottom), 5 * d, 5 * d, bar)
+                val t = texts.getOrElse(i) { "" }
+                if (t.isNotEmpty() && (i % every == 0 || slot >= 22 * d)) c.drawText(t, (x0 + x1) / 2, yt - 6 * d, num)
             }
-            c.drawText(date.substring(8), (x0 + x1) / 2, bottom + 14 * d, txt)
+            if (i % every == 0) {
+                val parts = labels[i].split('\n')
+                parts.forEachIndexed { k, s -> c.drawText(s, (x0 + x1) / 2, bottom + (15 + 14 * k) * d, lab) }
+            }
         }
+        ref?.let { r ->
+            val yr = y(r)
+            c.drawPath(Path().apply { moveTo(left, yr); lineTo(right, yr) }, refP)
+            refT.textAlign = Paint.Align.RIGHT
+            c.drawText(refLabel, right - 2 * d, yr - 5 * d, refT)
+        }
+    }
+}
+
+/** Línea del nivel de servicio a lo largo del día, con la raya de la meta. */
+class LevelLine(ctx: Context) : View(ctx) {
+    private var labels: List<String> = emptyList()
+    private var values: List<Float> = emptyList()
+    private var goal = 90f
+    private val d = resources.displayMetrics.density
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; style = Paint.Style.STROKE; strokeWidth = 3f * d; strokeJoin = Paint.Join.ROUND }
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grid = Paint().apply { color = Col.LINE; strokeWidth = 1f * d }
+    private val goalP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Col.OK; style = Paint.Style.STROKE; strokeWidth = 2f * d
+        pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
+    }
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 12 * d; textAlign = Paint.Align.CENTER }
+    private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 11 * d; textAlign = Paint.Align.LEFT }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * d; isFakeBoldText = true }
+    private var lo = 50f
+
+    fun setData(labels: List<String>, values: List<Float>, goal: Int) {
+        this.labels = labels; this.values = values; this.goal = goal.toFloat()
+        lo = (minOf(values.minOrNull() ?: 80f, this.goal) - 10f).coerceIn(0f, 80f)
+        lo = (lo / 10).toInt() * 10f
+        invalidate()
+    }
+
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (200 * d).toInt())
+
+    override fun onDraw(c: Canvas) {
+        if (values.isEmpty()) return
+        val left = 34 * d; val right = width - 46 * d
+        val top = 14 * d; val bottom = height - 22 * d
+        val y = { v: Float -> bottom - (bottom - top) * ((v - lo) / (100f - lo)) }
+        for (v in listOf(lo, (lo + 100) / 2, 100f)) {
+            c.drawLine(left, y(v), right, y(v), grid)
+            c.drawText("${v.toInt()}%", 2 * d, y(v) + 4 * d, axis)
+        }
+        val yg = y(goal)
+        c.drawPath(Path().apply { moveTo(left, yg); lineTo(right, yg) }, goalP)
+        big.color = Col.OK; big.textAlign = Paint.Align.LEFT
+        c.drawText("Meta ${goal.toInt()}%", left + 4 * d, yg - 6 * d, big.apply { textSize = 12 * d })
+        val n = values.size
+        val step = if (n > 1) (right - left) / (n - 1) else 0f
+        val path = Path()
+        values.forEachIndexed { i, v ->
+            val x = if (n > 1) left + step * i else (left + right) / 2
+            if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v))
+        }
+        c.drawPath(path, line)
+        val every = if (n > 9) 2 else 1
+        values.forEachIndexed { i, v ->
+            val x = if (n > 1) left + step * i else (left + right) / 2
+            dot.color = levelColor(v.toDouble())
+            c.drawCircle(x, y(v), 6 * d, dot)
+            if (i % every == 0 || i == n - 1) c.drawText(labels[i], x, bottom + 16 * d, lab)
+        }
+        val last = values.last()
+        val xl = if (n > 1) right else (left + right) / 2
+        big.textSize = 14 * d; big.color = levelColor(last.toDouble()); big.textAlign = Paint.Align.LEFT
+        c.drawText("${Math.round(last)}%", xl + 8 * d, y(last) + 5 * d, big)
     }
 }
