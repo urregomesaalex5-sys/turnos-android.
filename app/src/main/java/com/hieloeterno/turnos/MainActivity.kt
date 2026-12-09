@@ -51,6 +51,17 @@ class MainActivity : Activity() {
     private lateinit var estExact: TextView
     private lateinit var estDetail: TextView
     private var estLetter: String? = null
+    private lateinit var goalChips: LinearLayout
+    private lateinit var goalText: TextView
+    private lateinit var riskBanner: TextView
+    /** Cada 5 s revisa si un turno llegó a 12 min (si la burbuja está activa, avisa ella). */
+    private val alertTick = object : Runnable {
+        override fun run() {
+            if (!BubbleService.running && Alerts.check(this@MainActivity).isNotEmpty()) render()
+            else if (Alerts.atRisk().isNotEmpty() != (riskBanner.visibility == View.VISIBLE)) render()
+            handler.postDelayed(this, 5_000)
+        }
+    }
     private lateinit var syncStatus: TextView
     private lateinit var syncHelp: TextView
     private lateinit var syncRow: LinearLayout
@@ -93,12 +104,14 @@ class MainActivity : Activity() {
         // Solo se redibuja mientras la pantalla está a la vista.
         TurnStore.addListener(listener)
         handler.post(tick)
+        handler.postDelayed(alertTick, 5_000)
     }
 
     override fun onPause() {
         super.onPause()
         TurnStore.removeListener(listener)
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(alertTick)
     }
 
     override fun onDestroy() {
@@ -232,6 +245,19 @@ class MainActivity : Activity() {
         lvBox.addView(baseRow)
         clearBaseBtn = btn("Quitar la base", Col.BG, Col.INK) { TurnStore.clearBase() }
         lvBox.addView(clearBaseBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
+
+        // Meta del día
+        lvBox.addView(label("Meta del día", 15f, Col.INK, true).apply { setPadding(0, dp(14), 0, 0) })
+        goalChips = row().apply { setPadding(0, dp(4), 0, dp(4)) }
+        lvBox.addView(goalChips)
+        goalText = label("", 14f, Col.INK, true)
+        lvBox.addView(goalText)
+
+        // Resumen para la jefe
+        lvBox.addView(btn("Enviar resumen a la jefe", Col.RED, Color.WHITE) {
+            Summary.share(this, Summary.build(todayData(), Goal.get(this), isToday = true))
+        }, lp(MATCH, WRAP).apply { topMargin = dp(12) })
+        lvBox.addView(label("Se copia el texto y se abre Compartir para mandarlo por WhatsApp.", 12f, Col.MUTE))
         body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
         // Sincronizar tablets
@@ -279,6 +305,12 @@ class MainActivity : Activity() {
             if (t == null) toast("No hay turnos en espera")
         })
         body.addView(wHead)
+        riskBanner = label("", 15f, Color.WHITE, true).apply {
+            background = rounded(Col.RED, dp(10).toFloat())
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            visibility = View.GONE
+        }
+        body.addView(riskBanner, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
         waitList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(waitList)
 
@@ -444,6 +476,21 @@ class MainActivity : Activity() {
             "\nBase: ${pctText(bp)} sobre $cuantos$desde"
         } else ""
         levelInfo.text = "${lv.ok} de ${lv.total} turnos con 15 min o menos\n${levelDetail(lv)}$base"
+        val goal = Goal.get(this)
+        goalChips.removeAllViews()
+        for (g in Goal.options) {
+            val on = g == goal
+            goalChips.addView(btn("$g %", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
+                Goal.set(this, g); render()
+            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        goalText.text = Goal.text(lv, goal)
+        goalText.setTextColor(if (lv.pct != null && lv.pct + 1e-9 >= goal) Col.OK else Col.RED)
+
+        // Aviso de turnos por pasar de 15 min
+        val risk = Alerts.atRisk(now)
+        riskBanner.visibility = if (risk.isEmpty()) View.GONE else View.VISIBLE
+        riskBanner.text = Alerts.riskText(risk, now)
         clearBaseBtn.visibility = if (TurnStore.baseTotal > 0) View.VISIBLE else View.GONE
 
         // Lista de espera

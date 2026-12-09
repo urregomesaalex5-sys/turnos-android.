@@ -82,6 +82,10 @@ class HistoryActivity : Activity() {
 
         title = label("", 20f, Col.INK, true).apply { setPadding(0, dp(14), 0, dp(6)) }
         body.addView(title)
+        body.addView(btn("Enviar resumen de este día", Col.RED, Color.WHITE) {
+            val dd = days.find { it.date == selected } ?: return@btn
+            Summary.share(this, Summary.build(dd, Goal.get(this), isToday = dd.date == TurnStore.day))
+        }, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
         summary = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body.addView(summary)
 
