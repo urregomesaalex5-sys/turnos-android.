@@ -131,7 +131,7 @@ class HistoryActivity : Activity() {
 
         trend = BarChart(this).apply {
             heightDp = 200
-            onPick = { i -> trendDates.getOrNull(i)?.let { selected = it; render() } }
+            onPick = { i -> trendDates.getOrNull(i)?.let { this@HistoryActivity.selected = it; render() } }
         }
         trendNote = note()
         body.addView(card("¿Cómo nos fue los últimos días?", "Nivel de servicio por día. Toca una barra para ver ese día.", trend, trendNote))
