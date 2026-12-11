@@ -2,6 +2,9 @@ name: Compilar APK
 
 on:
   push:
+    paths-ignore:
+      - "encuestas/**"
+      - ".github/workflows/build-encuestas.yml"
   workflow_dispatch:
 
 permissions:

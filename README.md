@@ -52,3 +52,12 @@ gh repo create turnos-android --private --source . --push
 
 Si el celular cierra la burbuja sola después de un rato, quita la optimización de batería para Turnos
 (Ajustes → Apps → Turnos → Batería → Sin restricciones).
+
+---
+
+## Encuestas (app aparte)
+
+En la carpeta `encuestas/` está la app **Encuestas** (estilo Sentinel). Usa la misma base y el mismo código de oficina que Turnos:
+cuando se llama un turno, le llega el aviso y ahí se marca si se hizo la encuesta (Feliz, Medio, Bravo o Cliente se niega) y el módulo.
+Se compila sola con `.github/workflows/build-encuestas.yml`; el APK queda en
+`https://github.com/<usuario>/<repo>/releases/download/encuestas/Encuestas.apk`.
