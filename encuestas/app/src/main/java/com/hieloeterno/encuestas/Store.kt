@@ -69,6 +69,17 @@ object Store {
         private set
     private var turnsLoaded = false
 
+    /** Hora en que di "Iniciar" hoy: los turnos llamados antes no cuentan. 0 = aún no he iniciado. */
+    val startAt: Long
+        get() = if (prefs.getString("startDay", "") == day) prefs.getLong("startAt", 0L) else 0L
+    val started: Boolean get() = startAt > 0L
+
+    /** Empieza a contar desde este momento (lo anterior del día se ignora). */
+    fun start() {
+        prefs.edit().putString("startDay", day).putLong("startAt", now()).apply()
+        emit()
+    }
+
     /** Lo usa el servicio para sonar cuando se llama un turno nuevo. */
     var onNewCalled: ((String) -> Unit)? = null
 
@@ -194,7 +205,7 @@ object Store {
             val num = c.child("num").getValue(Long::class.java) ?: 0L
             fresh[id] = CalledTurn(id, letter + num, at)
         }
-        val news = if (turnsLoaded) fresh.values.filter { it.id !in called && it.id !in marks } else emptyList()
+        val news = if (turnsLoaded) fresh.values.filter { started && it.calledAt >= startAt && it.id !in called && it.id !in marks } else emptyList()
         called.clear()
         called.putAll(fresh)
         turnsLoaded = true
@@ -233,7 +244,11 @@ object Store {
     }
 
     // ---------- Pendientes ----------
-    fun pending(): List<CalledTurn> = called.values.filter { it.id !in marks }
+    fun pending(): List<CalledTurn> {
+        val from = startAt
+        if (from == 0L) return emptyList()
+        return called.values.filter { it.id !in marks && it.calledAt >= from }
+    }
 
     /** Desde cuándo se cuenta la espera: la hora de llamado o la última vez que dije "sigue atendiendo". */
     fun baseOf(t: CalledTurn): Long = maxOf(t.calledAt, snooze[t.id] ?: 0L)

@@ -247,7 +247,11 @@ class MainActivity : Activity() {
         val p = Store.pct()
         face.big = if (p == null) "–" else String.format(Locale.US, "%.1f%%", p)
         face.small = "ENCUESTAS"
-        face.sub = if (pend.isEmpty()) "AL DIA" else "${pend.size} SIN MARCAR"
+        face.sub = when {
+            Store.office != null && !Store.started -> "SIN INICIAR"
+            pend.isEmpty() -> "AL DIA"
+            else -> "${pend.size} SIN MARCAR"
+        }
         face.invalidate()
     }
 
@@ -313,6 +317,14 @@ class MainActivity : Activity() {
     private fun buildPending(pend: List<CalledTurn>) {
         if (Store.office == null) {
             content.addView(note("SIN CONEXION\nPon el código de oficina en AJUSTES"))
+            return
+        }
+        if (!Store.started) {
+            content.addView(note("Los turnos que ya estaban hoy no cuentan.\nDale iniciar y empieza a contar desde este momento."))
+            content.addView(softButton("INICIAR", C.CYAN) {
+                Store.start()
+                face.pulse()
+            }, LinearLayout.LayoutParams(MATCH, dp(56)).apply { topMargin = dp(8) })
             return
         }
         if (pend.isEmpty()) {
@@ -616,6 +628,16 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Código no válido (mínimo 8 caracteres)", Toast.LENGTH_SHORT).show()
             }
         }, LinearLayout.LayoutParams(MATCH, dp(46)))
+
+        content.addView(section("CONTEO DE HOY"))
+        content.addView(mono(
+            if (Store.started) "Contando desde las " + clockFmt.format(Date(Store.startAt)) else "Aún no has dado iniciar hoy.",
+            12f, C.MUTE
+        ))
+        content.addView(softButton(if (Store.started) "Reiniciar desde ahora" else "INICIAR", C.AMBER) {
+            Store.start()
+            Toast.makeText(this, "Contando desde ahora", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(MATCH, dp(46)).apply { topMargin = dp(8) })
 
         content.addView(section("MÓDULOS QUE SE USAN"))
         val mrow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }

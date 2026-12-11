@@ -11,8 +11,8 @@ android {
         applicationId = "com.hieloeterno.encuestas"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     // Misma firma fija que la app de Turnos (secretos de GitHub).
