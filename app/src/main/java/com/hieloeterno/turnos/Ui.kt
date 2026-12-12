@@ -28,7 +28,7 @@ object Col {
     val RED_SOFT = Color.parseColor("#FDE9E7")
     val INK = Color.parseColor("#18191B")
     val MUTE = Color.parseColor("#686B70")
-    val BG = Color.parseColor("#F4F4F2")
+    val BG get() = if (Theme.xmas) Theme.SNOW_BG else Color.parseColor("#F4F4F2")
     val CARD = Color.WHITE
     val LINE = Color.parseColor("#E2E2DE")
     val OK = Color.parseColor("#1F7A4A")

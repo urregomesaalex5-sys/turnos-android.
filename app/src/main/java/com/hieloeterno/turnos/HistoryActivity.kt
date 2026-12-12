@@ -44,6 +44,7 @@ class HistoryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TurnStore.init(this)
+        Theme.load(this)
         window.statusBarColor = Col.RED
         setContentView(build())
         selected = TurnStore.day
@@ -77,6 +78,7 @@ class HistoryActivity : Activity() {
         head.addView(label("Historial y gráficas", 24f, Color.WHITE, true), lp(0, WRAP, 1f))
         head.addView(btn("Actualizar", Color.WHITE, Col.RED) { load() }.apply { textSize = 13f })
         col.addView(head)
+        if (Theme.xmas) col.addView(Garland(this).apply { setBackgroundColor(Col.RED) })
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), 0) }
         col.addView(body)

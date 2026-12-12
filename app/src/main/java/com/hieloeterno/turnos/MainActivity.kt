@@ -90,6 +90,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TurnStore.init(this)
+        Theme.load(this)
         shownUndo = TurnStore.undoVersion
         window.statusBarColor = Col.RED
         setContentView(build())
@@ -140,15 +141,27 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(20), dp(18), dp(18))
         }
         head.addView(label("Control de turnos", 28f, Color.WHITE, true))
+        if (Theme.xmas) head.addView(label("❄ Felices fiestas ❄", 14f, Color.parseColor("#FFE7A3"), true))
         stats = label("", 15f, Color.WHITE).apply { setPadding(0, dp(6), 0, dp(12)) }
         head.addView(stats)
         bubbleBtn = btn("Activar burbuja flotante", Color.WHITE, Col.RED) { toggleBubble() }
         head.addView(bubbleBtn, lp(MATCH, WRAP))
         head.addView(btn("Historial y gráficas", Col.RED, Color.WHITE) {
             startActivity(Intent(this, HistoryActivity::class.java))
-        }.apply { background = rounded(Col.RED, dp(10).toFloat(), dp(2), Color.WHITE) },
-            lp(MATCH, WRAP).apply { topMargin = dp(8) })
-        col.addView(head)
+        }.apply {
+            background = if (Theme.xmas) rounded(Theme.GREEN, dp(10).toFloat(), dp(2), Theme.GOLD)
+                         else rounded(Col.RED, dp(10).toFloat(), dp(2), Color.WHITE)
+        }, lp(MATCH, WRAP).apply { topMargin = dp(8) })
+        if (Theme.xmas) {
+            // Nieve cayendo sobre el encabezado y una guirnalda de luces debajo
+            val headWrap = FrameLayout(this)
+            headWrap.addView(head, FrameLayout.LayoutParams(MATCH, WRAP))
+            headWrap.addView(SnowView(this), FrameLayout.LayoutParams(MATCH, MATCH))
+            col.addView(headWrap)
+            col.addView(Garland(this).apply { setBackgroundColor(Col.RED) })
+        } else {
+            col.addView(head)
+        }
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -321,6 +334,10 @@ class MainActivity : Activity() {
         // Nuevo día
         body.addView(label("Cada día empieza solo desde cero a medianoche; los días anteriores quedan en el historial.", 13f, Col.MUTE)
             .apply { setPadding(0, dp(26), 0, 0) })
+        body.addView(btn(if (Theme.xmas) "Quitar la decoración navideña" else "Poner la decoración navideña", Col.CARD, Col.INK) {
+            Theme.toggle(this)
+            recreate()
+        }, lp(MATCH, WRAP).apply { topMargin = dp(10) })
         body.addView(btn("Borrar los turnos de hoy", Col.CARD, Col.INK) {
             AlertDialog.Builder(this)
                 .setTitle("¿Borrar los turnos de hoy?")
@@ -376,11 +393,14 @@ class MainActivity : Activity() {
                 busy -> "sacando turno…"
                 else -> "${TurnStore.waitingCount(l)} esp · sigue $l${TurnStore.next(l)}"
             }
-            val b = btn(keyText(l, small), Col.CARD, Col.RED) {
+            val idx = TurnStore.letters.indexOf(l)
+            val keyColor = if (Theme.xmas && idx % 2 == 1) Theme.GREEN else Col.RED
+            val b = btn(keyText(l, small), Col.CARD, keyColor) {
                 if (!editing && l !in TurnStore.pending) TurnStore.generate(l)
             }.apply {
                 if (busy) alpha = 0.55f
-                background = rounded(Col.CARD, dp(12).toFloat(), dp(1), if (editing) Col.RED else Col.LINE)
+                background = rounded(Col.CARD, dp(12).toFloat(), dp(if (Theme.xmas) 2 else 1),
+                    when { editing -> Col.RED; Theme.xmas -> Theme.GOLD; else -> Col.LINE })
                 textSize = 12f
                 setPadding(dp(4), dp(8), dp(4), dp(8))
                 setOnLongClickListener {

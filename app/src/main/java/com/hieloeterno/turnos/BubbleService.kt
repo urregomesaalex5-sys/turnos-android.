@@ -85,6 +85,7 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         TurnStore.init(this)
+        Theme.load(this)
         startAsForeground()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createBubble()
@@ -214,10 +215,13 @@ class BubbleService : Service() {
         val count = TurnStore.waiting.size
         val warn = Alerts.warning(now).isNotEmpty()
         val over = Alerts.overdue(now).isNotEmpty()
-        bubble.text = if (count == 0) "+" else count.toString()
+        bubble.text = if (count == 0) (if (Theme.xmas) "★" else "+") else count.toString()
         // Amarillo: a alguien le faltan 5 min. Rojo oscuro con borde grueso: hay vencidos.
         bubble.setTextColor(if (warn && !over) Col.INK else Color.WHITE)
-        bubble.background = GradientDrawable().apply {
+        bubble.background = if (Theme.xmas && !over) {
+            // Bola de árbol: roja con brillo (amarilla si a alguien le faltan 5 min)
+            Theme.ornament(this, if (warn) Col.WARN else Col.RED)
+        } else GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(when { over -> Col.RED; warn -> Col.WARN; else -> Col.RED })
             setStroke(dp(if (over) 5 else 2), if (over) Col.INK else Color.WHITE)
