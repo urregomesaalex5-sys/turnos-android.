@@ -41,7 +41,7 @@ class BubbleService : Service() {
     }
 
     private lateinit var wm: WindowManager
-    private lateinit var bubble: TextView
+    private lateinit var bubble: BubbleView
     private lateinit var bubbleLp: WindowManager.LayoutParams
     private var panel: LinearLayout? = null
     private var panelLp: WindowManager.LayoutParams? = null
@@ -75,7 +75,9 @@ class BubbleService : Service() {
         }
     }
 
-    private val bubbleSize get() = dp(60)
+    private val bubbleSize get() = dp(64)
+    /** Más alta en Navidad para que quepa el gorro. */
+    private val bubbleH get() = if (Theme.xmas) dp(86) else dp(64)
     private val panelWidth get() = dp(292)
     private val screenW get() = resources.displayMetrics.widthPixels
     private val screenH get() = resources.displayMetrics.heightPixels
@@ -154,13 +156,8 @@ class BubbleService : Service() {
     ).apply { gravity = Gravity.TOP or Gravity.START }
 
     private fun createBubble() {
-        bubble = TextView(this).apply {
-            gravity = Gravity.CENTER
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-        }
-        bubbleLp = overlayParams(bubbleSize, bubbleSize).apply {
+        bubble = BubbleView(this)
+        bubbleLp = overlayParams(bubbleSize, bubbleH).apply {
             x = screenW - bubbleSize - dp(8)
             y = dp(180)
         }
@@ -205,7 +202,7 @@ class BubbleService : Service() {
     /** Al soltarla, se pega al borde más cercano. */
     private fun snapToEdge() {
         bubbleLp.x = if (bubbleLp.x + bubbleSize / 2 < screenW / 2) dp(8) else screenW - bubbleSize - dp(8)
-        bubbleLp.y = bubbleLp.y.coerceIn(dp(24), (screenH - bubbleSize - dp(24)).coerceAtLeast(dp(24)))
+        bubbleLp.y = bubbleLp.y.coerceIn(dp(24), (screenH - bubbleH - dp(24)).coerceAtLeast(dp(24)))
         wm.updateViewLayout(bubble, bubbleLp)
         positionPanel()
     }
@@ -216,19 +213,9 @@ class BubbleService : Service() {
         val warn = Alerts.warning(now).isNotEmpty()
         val over = Alerts.overdue(now).isNotEmpty()
         bubble.text = if (count == 0) (if (Theme.xmas) "★" else "+") else count.toString()
-        // Amarillo: a alguien le faltan 5 min. Rojo oscuro con borde grueso: hay vencidos.
-        bubble.setTextColor(if (warn && !over) Col.INK else Color.WHITE)
-        bubble.background = if (Theme.xmas && !over) {
-            // Bola de árbol: roja con brillo (amarilla si a alguien le faltan 5 min)
-            Theme.ornament(this, if (warn) Col.WARN else Col.RED)
-        } else GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(when { over -> Col.RED; warn -> Col.WARN; else -> Col.RED })
-            setStroke(dp(if (over) 5 else 2), if (over) Col.INK else Color.WHITE)
-        }
+        // Amarillo: a alguien le faltan 5 min. Rojo con borde oscuro: hay vencidos.
+        bubble.state = when { over -> 2; warn -> 1; else -> 0 }
     }
-
-    // ---------------- Panel ----------------
 
     private fun togglePanel() {
         if (panel == null) openPanel() else closePanel()
@@ -237,8 +224,10 @@ class BubbleService : Service() {
     private fun openPanel() {
         val p = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Col.CARD, dp(18).toFloat(), dp(1), Col.LINE)
-            setPadding(dp(12), dp(10), dp(12), dp(12))
+            background = if (Theme.xmas) rounded(Theme.SNOW_BG, dp(18).toFloat(), dp(2), Theme.GOLD)
+                         else rounded(Col.CARD, dp(18).toFloat(), dp(1), Col.LINE)
+            setPadding(dp(12), dp(if (Theme.xmas) 0 else 10), dp(12), dp(12))
+            clipToOutline = true
         }
         val lp = overlayParams(panelWidth, WindowManager.LayoutParams.WRAP_CONTENT)
         panel = p
@@ -273,6 +262,7 @@ class BubbleService : Service() {
         renderBubble()
         val p = panel ?: return
         p.removeAllViews()
+        if (Theme.xmas) p.addView(Garland(this), lp(MATCH, WRAP).apply { bottomMargin = dp(2) })
         val now = TurnStore.now()
         val waiting = TurnStore.waiting
         val late = TurnStore.lateCount(now)
@@ -306,19 +296,26 @@ class BubbleService : Service() {
             1 -> renderWaiting(p, waiting, late, now)
             else -> renderEstimate(p)
         }
+        if (Theme.xmas) p.addView(label("❄  Felices fiestas  ❄", 12f, Theme.GREEN, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0)
+        }, lp(MATCH, WRAP))
     }
 
     private fun renderGenerate(p: LinearLayout) {
         val grid = GridLayout(this).apply { columnCount = 3 }
         for (l in TurnStore.letters) {
             val busy = l in TurnStore.pending
-            val b = btn(keyText(l, if (busy) "sacando…" else "sigue $l${TurnStore.next(l)}"), Col.RED_SOFT, Col.RED) {
+            val green = Theme.xmas && TurnStore.letters.indexOf(l) % 2 == 1
+            val b = btn(keyText(l, if (busy) "sacando…" else "sigue $l${TurnStore.next(l)}"),
+                if (green) Theme.GREEN_SOFT else Col.RED_SOFT, if (green) Theme.GREEN else Col.RED) {
                 if (l !in TurnStore.pending) TurnStore.generate(l) { t ->
                     lastMsg = "Último: ${t.code} · ${hm(t.created)}"
                     render()
                 }
             }.apply {
                 if (busy) alpha = 0.55f
+                if (Theme.xmas) background = rounded(if (green) Theme.GREEN_SOFT else Col.RED_SOFT, dp(10).toFloat(), dp(2), Theme.GOLD)
                 textSize = 12f
                 setPadding(dp(2), dp(8), dp(2), dp(8))
             }
@@ -431,7 +428,7 @@ class BubbleService : Service() {
     }
 
     private fun tabBtn(text: String, on: Boolean, click: () -> Unit) =
-        btn(text, if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK, click).apply { textSize = 13f }
+        btn(text, if (on) (if (Theme.xmas) Theme.GREEN else Col.INK) else Col.BG, if (on) Color.WHITE else Col.INK, click).apply { textSize = 13f }
 
     private fun row() = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
