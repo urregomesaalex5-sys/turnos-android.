@@ -54,11 +54,11 @@ fun waitColor(ms: Long): Int = when {
     else -> Col.OK
 }
 
-/** Colores como en el reporte: verde desde 90 %, amarillo desde 75 %, rojo abajo. */
+/** Colores como en el reporte: verde desde 90 %, amarillo desde 60 %, rojo abajo. */
 fun levelColor(pct: Double?): Int = when {
     pct == null -> Col.MUTE
     pct >= 90 -> Col.OK
-    pct >= 75 -> Col.WARN
+    pct >= 60 -> Col.WARN
     else -> Col.RED
 }
 

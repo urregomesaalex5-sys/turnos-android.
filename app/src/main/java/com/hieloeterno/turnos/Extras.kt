@@ -121,6 +121,47 @@ object Goal {
     }
 }
 
+// ======================= Meta del mes =======================
+
+object MonthGoal {
+    private const val KEY = "metaMes"
+    val options = listOf(75, 80, 85, 90)
+    private val es = Locale("es", "CO")
+
+    fun get(ctx: Context): Int =
+        ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).getInt(KEY, 80)
+
+    fun set(ctx: Context, v: Int) {
+        ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).edit().putInt(KEY, v).apply()
+    }
+
+    fun monthName(ym: String): String = try {
+        SimpleDateFormat("MMMM", es).format(SimpleDateFormat("yyyy-MM", Locale.US).parse(ym)!!)
+            .replaceFirstChar { it.uppercase() }
+    } catch (e: Exception) { ym }
+
+    /** "Diciembre va en 76,99 % (1.706 de 2.216)" y lo que falta para la meta. */
+    fun text(ym: String, goal: Int): Pair<String, String> {
+        val m = TurnStore.monthSum(ym)
+        val name = monthName(ym)
+        if (m.total == 0) return Pair("$name: todavía no hay datos.", "")
+        val head = "$name va en ${pctText(m.pct)} (${fmtN(m.ok)} de ${fmtN(m.total)} a tiempo)"
+        val g = goal / 100.0
+        val pct = m.ok * 100.0 / m.total
+        val tail = if (pct + 1e-9 >= goal) {
+            val k = floor(m.ok / g - m.total + 1e-9).toInt()
+            if (k <= 0) "Vas justo en la meta de $goal %: el próximo vencido te baja."
+            else "Vas por encima de $goal %: el mes aguanta hasta ${fmtN(k)} turnos vencidos."
+        } else {
+            val n = ceil((g * m.total - m.ok) / (1 - g) - 1e-9).toInt().coerceAtLeast(1)
+            "Para cerrar el mes en $goal % faltan ${fmtN(n)} turnos seguidos a tiempo."
+        }
+        return Pair(head, tail)
+    }
+
+    fun fmtN(n: Int): String = String.format(es, "%,d", n).replace(',', '.')
+}
+
 // ======================= 4. Resumen para la jefe =======================
 
 object Summary {

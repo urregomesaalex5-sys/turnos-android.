@@ -43,6 +43,12 @@ data class Level(
     val over15: Int
 )
 
+/** Resumen de un día: total de turnos y cuántos con 15 min o menos. src = "app" o "reporte" (oficial). */
+data class DaySum(val total: Int, val ok: Int, val src: String) {
+    val pct: Double? get() = if (total == 0) null else ok * 100.0 / total
+    val official: Boolean get() = src == "reporte"
+}
+
 /** Los turnos de un día (para el historial). */
 data class DayData(val date: String, val turns: List<Turn>, val baseTotal: Int, val baseOk: Int, val baseAt: Long = 0L)
 
@@ -109,6 +115,11 @@ object TurnStore {
     private var lettersListener: ValueEventListener? = null
     private var serverOffset = 0L
 
+    // ---------- Resumen por día (para meta del mes y vista del año) ----------
+    /** fecha (yyyy-MM-dd) → resumen. Lo oficial del reporte manda sobre lo de la app. */
+    val resumen = mutableMapOf<String, DaySum>()
+    private var resumenListener: ValueEventListener? = null
+
     // ---------- Deshacer ----------
     var undoLabel: String? = null
         private set
@@ -130,7 +141,9 @@ object TurnStore {
         }
         loaded = true
         setupCloud(ctx.applicationContext)
+        loadResumenLocal()
         prefs.getString("office", null)?.let { if (cloudAvailable) connect(it) }
+        seedReport()
         checkDay()
     }
 
@@ -142,6 +155,7 @@ object TurnStore {
     fun checkDay() {
         val today = dateOf(now())
         if (today == day) return
+        updateTodaySummary()
         archiveLocal(day, turns.toList(), baseTotal, baseOk, baseAt)
         day = today
         turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
@@ -216,6 +230,7 @@ object TurnStore {
         lettersListener = ll
 
         attachDay(uploadIfEmpty = true)
+        attachResumen(o)
         emit()
         return true
     }
@@ -285,6 +300,9 @@ object TurnStore {
         val r = dayRef
         val l = dayListener
         if (r != null && l != null) { r.removeEventListener(l); r.keepSynced(false) }
+        val rl = resumenListener
+        if (o != null && rl != null) { o.child("resumen").removeEventListener(rl); o.child("resumen").keepSynced(false) }
+        resumenListener = null
         officeRef = null; dayRef = null; dayListener = null; lettersListener = null
         if (!keepCode) {
             office = null
@@ -636,6 +654,132 @@ object TurnStore {
         )
     }
 
+    // ---------- Resumen diario y reporte oficial ----------
+
+    private fun attachResumen(o: DatabaseReference) {
+        val r = o.child("resumen")
+        r.keepSynced(true)
+        var first = true
+        val l = object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                val cloud = mutableMapOf<String, DaySum>()
+                for (c in s.children) {
+                    val k = c.key ?: continue
+                    cloud[k] = DaySum(
+                        (c.child("t").getValue(Long::class.java) ?: 0L).toInt(),
+                        (c.child("ok").getValue(Long::class.java) ?: 0L).toInt(),
+                        c.child("src").getValue(String::class.java) ?: "app"
+                    )
+                }
+                if (first) {
+                    // Sube lo que esta tablet tenga y la oficina no (o lo oficial que falte).
+                    first = false
+                    val up = mutableMapOf<String, Any?>()
+                    for ((k, v) in resumen) {
+                        val c = cloud[k]
+                        if (c == null || (v.official && !c.official)) { up[k] = sumMap(v); cloud[k] = v }
+                    }
+                    if (up.isNotEmpty()) r.updateChildren(up)
+                }
+                resumen.clear(); resumen.putAll(cloud)
+                saveResumenLocal()
+                emit()
+            }
+            override fun onCancelled(e: DatabaseError) {}
+        }
+        r.addValueEventListener(l)
+        resumenListener = l
+    }
+
+    /** Guarda el resumen de hoy calculado por la app (si no hay dato oficial de hoy). */
+    private fun updateTodaySummary() {
+        if (day.isEmpty()) return
+        val lv = level()
+        if (lv.total == 0) return
+        val cur = resumen[day]
+        if (cur != null && cur.official) return
+        val ds = DaySum(lv.total, lv.ok, "app")
+        if (cur == ds) return
+        resumen[day] = ds
+        saveResumenLocal()
+        officeRef?.child("resumen")?.child(day)?.setValue(sumMap(ds))
+    }
+
+    /** Pone (o cambia) los números oficiales de un día, como salen en el reporte. */
+    fun setOfficial(date: String, total: Int, ok: Int) {
+        val ds = DaySum(total, ok.coerceIn(0, total), "reporte")
+        resumen[date] = ds
+        saveResumenLocal()
+        officeRef?.child("resumen")?.child(date)?.setValue(sumMap(ds))
+        emit()
+    }
+
+    /** Quita el dato oficial de un día (vuelve a usar lo que calculó la app, si hay). */
+    fun clearOfficial(date: String) {
+        resumen.remove(date)
+        saveResumenLocal()
+        officeRef?.child("resumen")?.child(date)?.removeValue()
+        if (date == day) updateTodaySummary()
+        emit()
+    }
+
+    /** Resumen de un día: hoy usa lo más completo entre lo de la app y el reporte. */
+    fun daySum(date: String): DaySum? {
+        val r = resumen[date]
+        if (date != day) return r
+        val lv = level()
+        val live = if (lv.total > 0) DaySum(lv.total, lv.ok, "app") else null
+        return when {
+            r == null -> live
+            live == null -> r
+            r.official && r.total >= live.total -> r
+            else -> live
+        }
+    }
+
+    /** Total del mes (yyyy-MM): suma de todos sus días. */
+    fun monthSum(ym: String): DaySum {
+        val dates = (resumen.keys + day).filter { it.startsWith(ym) }.toSet()
+        var t = 0; var ok = 0
+        for (dt in dates) daySum(dt)?.let { t += it.total; ok += it.ok }
+        return DaySum(t, ok, "app")
+    }
+
+    fun monthsWithData(): List<String> =
+        ((resumen.keys + day).map { it.substring(0, 7) }).toSortedSet().toList()
+
+    private fun sumMap(d: DaySum) = mapOf("t" to d.total, "ok" to d.ok, "src" to d.src)
+
+    private fun saveResumenLocal() {
+        if (!::prefs.isInitialized) return
+        val o = JSONObject()
+        for ((k, v) in resumen) o.put(k, JSONObject().put("t", v.total).put("ok", v.ok).put("src", v.src))
+        prefs.edit().putString("resumen", o.toString()).apply()
+    }
+
+    private fun loadResumenLocal() {
+        val s = prefs.getString("resumen", null) ?: return
+        try {
+            val o = JSONObject(s)
+            for (k in o.keys()) {
+                val v = o.getJSONObject(k)
+                resumen[k] = DaySum(v.optInt("t"), v.optInt("ok"), v.optString("src", "app"))
+            }
+        } catch (_: Exception) {}
+    }
+
+    /** Días 1 a 11 de diciembre de 2026 del reporte oficial (CAV Bogotá Calle 94). Se cargan una sola vez. */
+    private fun seedReport() {
+        if (prefs.getBoolean("seed_2026_12", false)) return
+        val rows = listOf(
+            "2026-12-01" to (265 to 214), "2026-12-02" to (230 to 155), "2026-12-03" to (239 to 141),
+            "2026-12-04" to (267 to 218), "2026-12-05" to (172 to 161), "2026-12-07" to (224 to 156),
+            "2026-12-09" to (291 to 214), "2026-12-10" to (255 to 192), "2026-12-11" to (254 to 236)
+        )
+        for ((date, v) in rows) if (resumen[date]?.official != true) setOfficial(date, v.first, v.second)
+        prefs.edit().putBoolean("seed_2026_12", true).apply()
+    }
+
     // ---------- Internos ----------
     private fun setUndo(label: String, action: () -> Unit) {
         undoAction = action
@@ -678,6 +822,7 @@ object TurnStore {
         o.put("baseAt", baseAt)
         o.put("baseEst", baseEst)
         prefs.edit().putString("state", o.toString()).apply()
+        updateTodaySummary()
     }
 
     private fun loadLocal(s: String) {

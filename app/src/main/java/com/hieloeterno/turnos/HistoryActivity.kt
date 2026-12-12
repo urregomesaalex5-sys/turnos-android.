@@ -1,6 +1,10 @@
 package com.hieloeterno.turnos
 
 import android.app.Activity
+import android.app.DatePickerDialog
+import android.text.InputType
+import android.widget.EditText
+import android.widget.Toast
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -41,6 +45,20 @@ class HistoryActivity : Activity() {
     private lateinit var trendNote: TextView
     private var trendDates: List<String> = emptyList()
 
+    private var monthSel = ""
+    private var yearSel = ""
+    private lateinit var monthPick: LinearLayout
+    private lateinit var monthTable: LinearLayout
+    private lateinit var monthNote: TextView
+    private lateinit var yearPick: LinearLayout
+    private lateinit var yearChart: BarChart
+    private lateinit var yearTable: LinearLayout
+    private lateinit var yearNote: TextView
+    private var formDate = ""
+    private lateinit var formDateBtn: android.widget.Button
+    private lateinit var formTotal: EditText
+    private lateinit var formOk: EditText
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TurnStore.init(this)
@@ -48,13 +66,19 @@ class HistoryActivity : Activity() {
         window.statusBarColor = Col.RED
         setContentView(build())
         selected = TurnStore.day
+        monthSel = TurnStore.day.substring(0, 7)
+        yearSel = TurnStore.day.substring(0, 4)
+        formDate = TurnStore.day
         load()
     }
 
     private fun load() {
         loading.visibility = View.VISIBLE
         TurnStore.loadHistory(31) { list ->
-            days = list
+            // Se agregan los días que solo están en el reporte oficial (sin turnos en la app)
+            val have = list.map { it.date }.toSet()
+            val extra = TurnStore.resumen.keys.filter { it !in have }.map { DayData(it, emptyList(), 0, 0) }
+            days = (list + extra).sortedBy { it.date }
             loading.visibility = View.GONE
             if (days.none { it.date == selected }) selected = days.lastOrNull()?.date ?: TurnStore.day
             render()
@@ -137,6 +161,52 @@ class HistoryActivity : Activity() {
         }
         trendNote = note()
         body.addView(card("¿Cómo nos fue los últimos días?", "Nivel de servicio por día. Toca una barra para ver ese día.", trend, trendNote))
+
+        // Mes, como el reporte oficial
+        val mBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val mScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        monthPick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        mScroll.addView(monthPick)
+        mBox.addView(mScroll)
+        monthTable = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        mBox.addView(monthTable)
+        monthNote = note()
+        body.addView(card("¿Cómo vamos en el mes?",
+            "Igual que el reporte: turnos de cada día, cuántos esperaron 15 min o menos y el nivel de servicio. Se calcula solo.",
+            mBox, monthNote))
+
+        // Año
+        val yBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        yearPick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(8)) }
+        yBox.addView(yearPick)
+        yearChart = BarChart(this).apply {
+            heightDp = 210
+            onPick = { i -> this@HistoryActivity.monthSel = "${yearSel}-%02d".format(i + 1); render() }
+        }
+        yBox.addView(yearChart)
+        yearTable = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(10), 0, 0) }
+        yBox.addView(yearTable)
+        yearNote = note()
+        body.addView(card("¿Cómo nos va en el año?",
+            "Nivel de servicio de cada mes; se va guardando solo. Toca un mes para verlo arriba.", yBox, yearNote))
+
+        // Cargar datos del reporte oficial
+        val fBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        formDateBtn = btn("", Col.BG, Col.INK) { pickDate() }
+        fBox.addView(formDateBtn, lp(MATCH, WRAP))
+        val fRow = row().apply { setPadding(0, dp(6), 0, 0) }
+        formTotal = EditText(this).apply { hint = "Turnos"; inputType = InputType.TYPE_CLASS_NUMBER }
+        formOk = EditText(this).apply { hint = "≤15 min"; inputType = InputType.TYPE_CLASS_NUMBER }
+        fRow.addView(formTotal, lp(0, WRAP, 1f))
+        fRow.addView(formOk, lp(0, WRAP, 1f))
+        fRow.addView(btn("Guardar", Col.INK, Color.WHITE) { saveOfficial() })
+        fBox.addView(fRow)
+        fBox.addView(btn("Quitar el dato oficial de ese día", Col.BG, Col.INK) {
+            TurnStore.clearOfficial(formDate); toast("Dato oficial quitado"); render()
+        }, lp(MATCH, WRAP).apply { topMargin = dp(6) })
+        body.addView(card("Cargar un día del reporte oficial",
+            "Si la jefe manda el reporte, pon la fecha, los turnos y los de 15 min o menos. Ese número reemplaza al de la app para ese día.",
+            fBox, note()))
         return scroll
     }
 
@@ -177,10 +247,152 @@ class HistoryActivity : Activity() {
         renderLine(dd, goal)
         renderLetters(dd)
         renderTrend(goal)
+        renderMonth()
+        renderYear()
+        formDateBtn.text = "Fecha: ${longDay(formDate)}  (tocar para cambiar)"
     }
+
+    // ---------------- Mes y año ----------------
+
+    private val GREEN_HEAD = Color.parseColor("#7CB342")
+    private fun cellColor(p: Double?) = when {
+        p == null -> Col.CARD
+        p >= 90 -> Color.parseColor("#AED581")
+        p >= 60 -> Color.parseColor("#FFF176")
+        else -> Color.parseColor("#E57373")
+    }
+
+    private fun tableRow(cells: List<String>, kind: Int, pct: Double? = null, zebra: Boolean = false): View {
+        // kind: 0 = fila, 1 = encabezado, 2 = total
+        val weights = listOf(1.5f, 1f, 1f, 1f, 1.25f)
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(when (kind) { 1 -> GREEN_HEAD; 2 -> Color.parseColor("#E3E3E3"); else -> if (zebra) Color.parseColor("#F7F7F5") else Col.CARD })
+        }
+        cells.forEachIndexed { i, t ->
+            val tv = label(t, if (kind == 1) 12f else 14f, if (kind == 1) Color.WHITE else Col.INK, kind != 0 || i == 4).apply {
+                gravity = if (i == 0) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.END or Gravity.CENTER_VERTICAL
+                setPadding(dp(6), dp(8), dp(6), dp(8))
+                if (i == 4 && kind != 1) setBackgroundColor(cellColor(pct))
+            }
+            r.addView(tv, LinearLayout.LayoutParams(0, WRAP, weights[i]))
+        }
+        return r
+    }
+
+    private fun renderMonth() {
+        val months = (TurnStore.monthsWithData() + monthSel).toSortedSet().toList()
+        monthPick.removeAllViews()
+        for (m in months.reversed()) {
+            val on = m == monthSel
+            monthPick.addView(btn("${MonthGoal.monthName(m)} ${m.substring(0, 4)}", if (on) Col.INK else Col.CARD, if (on) Color.WHITE else Col.INK) {
+                monthSel = m; render()
+            }.apply { textSize = 13f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        monthTable.removeAllViews()
+        monthTable.addView(tableRow(listOf("Fecha", "Turnos", "≤15 min", "+15 min", "Nivel"), 1))
+        val dates = (TurnStore.resumen.keys + TurnStore.day).filter { it.startsWith(monthSel) }.toSortedSet()
+        var t = 0; var ok = 0; var i = 0
+        for (dt in dates) {
+            val ds = TurnStore.daySum(dt) ?: continue
+            t += ds.total; ok += ds.ok
+            val mark = if (ds.official) "" else " *"
+            monthTable.addView(tableRow(listOf(dt.replace('-', '/') + mark, MonthGoal.fmtN(ds.total), MonthGoal.fmtN(ds.ok),
+                MonthGoal.fmtN(ds.total - ds.ok), pctText(ds.pct)), 0, ds.pct, i++ % 2 == 1))
+        }
+        val tp = if (t == 0) null else ok * 100.0 / t
+        monthTable.addView(tableRow(listOf("Total mes", MonthGoal.fmtN(t), MonthGoal.fmtN(ok), MonthGoal.fmtN(t - ok), pctText(tp)), 2, tp))
+        val isCurrent = monthSel == TurnStore.day.substring(0, 7)
+        monthNote.text = when {
+            t == 0 -> "Sin datos en este mes."
+            isCurrent -> MonthGoal.text(monthSel, MonthGoal.get(this)).let { "${it.first}.\n${it.second}" } +
+                "\n* = calculado por la app (sin dato oficial)."
+            else -> "${MonthGoal.monthName(monthSel)} cerró en ${pctText(tp)} con ${MonthGoal.fmtN(t)} turnos." +
+                if (dates.any { TurnStore.daySum(it)?.official == false }) "\n* = calculado por la app (sin dato oficial)." else ""
+        }
+    }
+
+    private fun renderYear() {
+        val years = (TurnStore.monthsWithData().map { it.substring(0, 4) } + yearSel).toSortedSet().toList()
+        yearPick.removeAllViews()
+        if (years.size > 1) for (y in years.reversed()) {
+            val on = y == yearSel
+            yearPick.addView(btn(y, if (on) Col.INK else Col.CARD, if (on) Color.WHITE else Col.INK) {
+                yearSel = y; render()
+            }.apply { textSize = 13f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        val names = listOf("Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+        val sums = (1..12).map { TurnStore.monthSum("$yearSel-%02d".format(it)) }
+        val mg = MonthGoal.get(this)
+        yearChart.selected = if (monthSel.startsWith(yearSel)) monthSel.substring(5, 7).toInt() - 1 else -1
+        yearChart.setData(
+            names, sums.map { (it.pct ?: 0.0).toFloat() }, sums.map { levelColor(it.pct) },
+            sums.map { s -> s.pct?.let { "${Math.round(it)}" } ?: "" },
+            ref = mg.toFloat(), refLabel = "Meta $mg %", refColor = Col.OK, minMax = 100f
+        )
+        yearTable.removeAllViews()
+        yearTable.addView(tableRow(listOf("Mes", "Turnos", "≤15 min", "+15 min", "Nivel"), 1))
+        var t = 0; var ok = 0; var i = 0
+        sums.forEachIndexed { k, s ->
+            if (s.total == 0) return@forEachIndexed
+            t += s.total; ok += s.ok
+            yearTable.addView(tableRow(listOf(MonthGoal.monthName("$yearSel-%02d".format(k + 1)), MonthGoal.fmtN(s.total),
+                MonthGoal.fmtN(s.ok), MonthGoal.fmtN(s.total - s.ok), pctText(s.pct)), 0, s.pct, i++ % 2 == 1))
+        }
+        val tp = if (t == 0) null else ok * 100.0 / t
+        yearTable.addView(tableRow(listOf("Total $yearSel", MonthGoal.fmtN(t), MonthGoal.fmtN(ok), MonthGoal.fmtN(t - ok), pctText(tp)), 2, tp))
+        val withData = sums.withIndex().filter { it.value.total > 0 }
+        yearNote.text = if (withData.size < 2) {
+            if (withData.isEmpty()) "Sin datos este año." else "El año va en ${pctText(tp)}. Cada mes nuevo se agrega solo."
+        } else {
+            val best = withData.maxByOrNull { it.value.pct!! }!!
+            val worst = withData.minByOrNull { it.value.pct!! }!!
+            "El año va en ${pctText(tp)}. Mejor mes: ${names[best.index]} (${pctText(best.value.pct)}). Peor: ${names[worst.index]} (${pctText(worst.value.pct)})."
+        }
+    }
+
+    private fun pickDate() {
+        val c = Calendar.getInstance()
+        try { c.time = iso.parse(formDate)!! } catch (_: Exception) {}
+        DatePickerDialog(this, { _, y, m, d ->
+            formDate = "%04d-%02d-%02d".format(y, m + 1, d)
+            TurnStore.resumen[formDate]?.takeIf { it.official }?.let {
+                formTotal.setText(it.total.toString()); formOk.setText(it.ok.toString())
+            }
+            render()
+        }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
+    private fun saveOfficial() {
+        val t = formTotal.text.toString().trim().toIntOrNull()
+        val ok = formOk.text.toString().trim().toIntOrNull()
+        if (t == null || t <= 0 || ok == null || ok < 0 || ok > t) {
+            toast("Escribe los turnos y los de 15 min o menos (no puede ser mayor que el total)")
+            return
+        }
+        TurnStore.setOfficial(formDate, t, ok)
+        formTotal.setText(""); formOk.setText("")
+        toast("Guardado: ${longDay(formDate)} con ${pctText(ok * 100.0 / t)}")
+        load()
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     private fun renderSummary(dd: DayData, goal: Int) {
         summary.removeAllViews()
+        val off = TurnStore.resumen[dd.date]?.takeIf { it.official && dd.date != TurnStore.day }
+        if (off != null) {
+            val r1 = row(); val r2 = row()
+            r1.addView(stat("Nivel de servicio", pctText(off.pct), levelColor(off.pct)), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
+            r1.addView(stat("Clientes", MonthGoal.fmtN(off.total), Col.INK), lp(0, WRAP, 1f))
+            r2.addView(stat("15 min o menos", MonthGoal.fmtN(off.ok), Col.OK), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
+            r2.addView(stat("Vencidos (+15 min)", MonthGoal.fmtN(off.total - off.ok), if (off.total > off.ok) Col.RED else Col.OK), lp(0, WRAP, 1f))
+            summary.addView(r1)
+            summary.addView(r2, lp(MATCH, WRAP).apply { topMargin = dp(6) })
+            summary.addView(label("Datos oficiales del reporte." + if (dd.turns.isEmpty()) " Las gráficas por hora no tienen datos porque ese día no se usó la app." else "",
+                13f, Col.MUTE).apply { setPadding(dp(4), dp(6), 0, 0) })
+            return
+        }
         val lv = TurnStore.levelOf(dd.turns, dd.baseTotal, dd.baseOk, dd.baseAt)
         val avg = TurnStore.avgWait(dd.turns)
         val clients = dd.baseTotal + dd.turns.count { val c = it.called; c == null || c > dd.baseAt }
@@ -343,7 +555,7 @@ class HistoryActivity : Activity() {
     private fun renderTrend(goal: Int) {
         val last = days.takeLast(14)
         trendDates = last.map { it.date }
-        val pcts = last.map { TurnStore.levelOf(it.turns, it.baseTotal, it.baseOk, it.baseAt).pct }
+        val pcts = last.map { TurnStore.daySum(it.date)?.pct ?: TurnStore.levelOf(it.turns, it.baseTotal, it.baseOk, it.baseAt).pct }
         trend.selected = trendDates.indexOf(selected)
         trend.setData(
             last.map { shortDay(it.date) },

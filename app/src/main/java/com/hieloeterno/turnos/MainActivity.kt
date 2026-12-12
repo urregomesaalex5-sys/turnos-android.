@@ -53,6 +53,9 @@ class MainActivity : Activity() {
     private var estLetter: String? = null
     private lateinit var goalChips: LinearLayout
     private lateinit var goalText: TextView
+    private lateinit var monthChips: LinearLayout
+    private lateinit var monthHead: TextView
+    private lateinit var monthTail: TextView
     private lateinit var riskBanner: TextView
     private var riskText = ""
     /** Cada 5 s revisa si un turno llegó a 12 min (si la burbuja está activa, avisa ella). */
@@ -266,6 +269,15 @@ class MainActivity : Activity() {
         lvBox.addView(goalChips)
         goalText = label("", 14f, Col.INK, true)
         lvBox.addView(goalText)
+
+        // Meta del mes
+        lvBox.addView(label("Meta del mes", 15f, Col.INK, true).apply { setPadding(0, dp(16), 0, 0) })
+        monthChips = row().apply { setPadding(0, dp(4), 0, dp(4)) }
+        lvBox.addView(monthChips)
+        monthHead = label("", 14f, Col.INK)
+        lvBox.addView(monthHead)
+        monthTail = label("", 14f, Col.INK, true)
+        lvBox.addView(monthTail)
         body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
 
         // Sincronizar tablets
@@ -500,6 +512,19 @@ class MainActivity : Activity() {
             }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
         }
         goalText.text = Goal.text(lv, goal)
+        val mGoal = MonthGoal.get(this)
+        monthChips.removeAllViews()
+        for (g in MonthGoal.options) {
+            val on = g == mGoal
+            monthChips.addView(btn("$g %", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
+                MonthGoal.set(this, g); render()
+            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
+        }
+        val (mh, mt) = MonthGoal.text(TurnStore.day.substring(0, 7), mGoal)
+        monthHead.text = mh
+        monthTail.text = mt
+        val mp = TurnStore.monthSum(TurnStore.day.substring(0, 7)).pct
+        monthTail.setTextColor(if (mp != null && mp + 1e-9 >= mGoal) Col.OK else Col.RED)
         goalText.setTextColor(if (lv.pct != null && lv.pct + 1e-9 >= goal) Col.OK else Col.RED)
 
         // Aviso de turnos por pasar de 15 min

@@ -17,8 +17,8 @@ android {
         applicationId = "com.hieloeterno.turnos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "3.6"
+        versionCode = 10
+        versionName = "3.7"
     }
 
     // Firma fija desde los secretos de GitHub: así cada versión nueva se instala
