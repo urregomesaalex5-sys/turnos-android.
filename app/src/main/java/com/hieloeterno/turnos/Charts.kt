@@ -1,13 +1,62 @@
 package com.hieloeterno.turnos
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
+import android.graphics.Rect
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
+
+/**
+ * Hace crecer una gráfica la primera vez que se ve en pantalla (y cada vez que cambian sus datos).
+ * La gráfica llama a [onProgress] mientras crece; [progress] va de 0 a 1.
+ */
+class Grow(private val v: View) {
+    var progress = 1f
+        private set
+    private var pending = false
+    private var anim: ValueAnimator? = null
+    private val scrollL = ViewTreeObserver.OnScrollChangedListener { check() }
+
+    /** Pide que la gráfica vuelva a crecer cuando se vea. */
+    fun restart() {
+        anim?.cancel()
+        if (!Theme.animationsOn(v.context)) { progress = 1f; pending = false; v.invalidate(); return }
+        progress = 0f
+        pending = true
+        v.invalidate()
+        check()
+    }
+
+    /** Revisa si la gráfica ya se ve en pantalla para arrancar. */
+    fun check() {
+        if (!pending || v.width == 0) return
+        val r = Rect()
+        if (v.getGlobalVisibleRect(r) && r.height() > v.height * 0.3f) {
+            pending = false
+            anim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 750
+                interpolator = DecelerateInterpolator(1.6f)
+                addUpdateListener { progress = it.animatedValue as Float; v.invalidate() }
+                start()
+            }
+        }
+    }
+
+    fun attach() { v.viewTreeObserver.addOnScrollChangedListener(scrollL) }
+    fun detach() {
+        try { v.viewTreeObserver.removeOnScrollChangedListener(scrollL) } catch (_: Exception) {}
+        anim?.cancel()
+        if (pending) { pending = false; progress = 1f }
+    }
+}
 
 /**
  * Gráfica de barras sencilla: cada barra con su número encima y su etiqueta debajo.
@@ -35,16 +84,24 @@ class BarChart(ctx: Context) : View(ctx) {
     private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 12 * d; textAlign = Paint.Align.CENTER }
     private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; textSize = 13 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
     private val refT = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * d; isFakeBoldText = true }
+    private val grow = Grow(this)
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); grow.attach(); grow.check() }
+    override fun onDetachedFromWindow() { grow.detach(); super.onDetachedFromWindow() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); grow.check() }
 
     fun setData(
         labels: List<String>, values: List<Float>, colors: List<Int>, texts: List<String>,
         ref: Float? = null, refLabel: String = "", refColor: Int = Col.RED, minMax: Float = 1f
     ) {
+        // Solo vuelve a crecer si cambiaron los datos (no al tocar una barra).
+        val changed = this.labels != labels || this.values != values
         this.labels = labels; this.values = values; this.colors = colors; this.texts = texts
         this.ref = ref; this.refLabel = refLabel
         refP.color = refColor; refT.color = refColor
         maxV = maxOf(minMax, values.maxOrNull() ?: 0f, ref ?: 0f) * 1.15f
         requestLayout(); invalidate()
+        if (changed) grow.restart()
     }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (heightDp * d).toInt())
@@ -66,7 +123,8 @@ class BarChart(ctx: Context) : View(ctx) {
         val twoLine = labels.any { it.contains('\n') }
         val bottom = height - (if (twoLine) 34 else 20) * d
         val slot = (right - left) / labels.size
-        val y = { v: Float -> bottom - (bottom - top) * (v / maxV) }
+        val g = grow.progress
+        val y = { v: Float -> bottom - (bottom - top) * (v / maxV) * g }
         for (i in 1..3) c.drawLine(left, bottom - (bottom - top) * i / 3, right, bottom - (bottom - top) * i / 3, grid)
         c.drawLine(left, bottom, right, bottom, grid)
         val every = if (slot < 26 * d) 2 else 1
@@ -81,7 +139,11 @@ class BarChart(ctx: Context) : View(ctx) {
                 val yt = y(v)
                 c.drawRoundRect(RectF(x0, yt, x1, bottom), 5 * d, 5 * d, bar)
                 val t = texts.getOrElse(i) { "" }
-                if (t.isNotEmpty() && (i % every == 0 || slot >= 22 * d)) c.drawText(t, (x0 + x1) / 2, yt - 6 * d, num)
+                if (t.isNotEmpty() && (i % every == 0 || slot >= 22 * d)) {
+                    num.alpha = (255 * g * g).toInt()
+                    c.drawText(t, (x0 + x1) / 2, yt - 6 * d, num)
+                    num.alpha = 255
+                }
             }
             if (i % every == 0) {
                 val parts = labels[i].split('\n')
@@ -89,7 +151,7 @@ class BarChart(ctx: Context) : View(ctx) {
             }
         }
         ref?.let { r ->
-            val yr = y(r)
+            val yr = bottom - (bottom - top) * (r / maxV)
             c.drawPath(Path().apply { moveTo(left, yr); lineTo(right, yr) }, refP)
             refT.textAlign = Paint.Align.RIGHT
             c.drawText(refLabel, right - 2 * d, yr - 5 * d, refT)
@@ -114,12 +176,19 @@ class LevelLine(ctx: Context) : View(ctx) {
     private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 11 * d; textAlign = Paint.Align.LEFT }
     private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * d; isFakeBoldText = true }
     private var lo = 50f
+    private val grow = Grow(this)
+
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); grow.attach(); grow.check() }
+    override fun onDetachedFromWindow() { grow.detach(); super.onDetachedFromWindow() }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); grow.check() }
 
     fun setData(labels: List<String>, values: List<Float>, goal: Int) {
+        val changed = this.labels != labels || this.values != values
         this.labels = labels; this.values = values; this.goal = goal.toFloat()
         lo = (minOf(values.minOrNull() ?: 80f, this.goal) - 10f).coerceIn(0f, 80f)
         lo = (lo / 10).toInt() * 10f
         invalidate()
+        if (changed) grow.restart()
     }
 
     override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), (200 * d).toInt())
@@ -144,17 +213,31 @@ class LevelLine(ctx: Context) : View(ctx) {
             val x = if (n > 1) left + step * i else (left + right) / 2
             if (i == 0) path.moveTo(x, y(v)) else path.lineTo(x, y(v))
         }
-        c.drawPath(path, line)
+        val g = grow.progress
+        if (g >= 1f) {
+            c.drawPath(path, line)
+        } else {
+            // La línea se va dibujando de izquierda a derecha.
+            val pm = PathMeasure(path, false)
+            val part = Path()
+            pm.getSegment(0f, pm.length * g, part, true)
+            c.drawPath(part, line)
+        }
         val every = if (n > 9) 2 else 1
         values.forEachIndexed { i, v ->
             val x = if (n > 1) left + step * i else (left + right) / 2
-            dot.color = levelColor(v.toDouble())
-            c.drawCircle(x, y(v), 6 * d, dot)
+            val reach = if (n > 1) i.toFloat() / (n - 1) else 0f
+            if (reach <= g + 1e-4f) {
+                dot.color = levelColor(v.toDouble())
+                c.drawCircle(x, y(v), 6 * d, dot)
+            }
             if (i % every == 0 || i == n - 1) c.drawText(labels[i], x, bottom + 16 * d, lab)
         }
         val last = values.last()
         val xl = if (n > 1) right else (left + right) / 2
-        big.textSize = 14 * d; big.color = levelColor(last.toDouble()); big.textAlign = Paint.Align.LEFT
-        c.drawText("${Math.round(last)}%", xl + 8 * d, y(last) + 5 * d, big)
+        if (g >= 1f) {
+            big.textSize = 14 * d; big.color = levelColor(last.toDouble()); big.textAlign = Paint.Align.LEFT
+            c.drawText("${Math.round(last)}%", xl + 8 * d, y(last) + 5 * d, big)
+        }
     }
 }

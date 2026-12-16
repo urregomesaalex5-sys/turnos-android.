@@ -6,6 +6,8 @@ import android.text.InputType
 import android.widget.EditText
 import android.widget.Toast
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -63,7 +65,8 @@ class HistoryActivity : Activity() {
         super.onCreate(savedInstanceState)
         TurnStore.init(this)
         Theme.load(this)
-        window.statusBarColor = Col.RED
+        window.statusBarColor = Col.HEAD
+        window.setBackgroundDrawable(ColorDrawable(Col.BG))
         setContentView(build())
         selected = TurnStore.day
         monthSel = TurnStore.day.substring(0, 7)
@@ -95,14 +98,18 @@ class HistoryActivity : Activity() {
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Col.RED)
-            setPadding(dp(8), dp(14), dp(14), dp(14))
+            background = if (Theme.xmas) ColorDrawable(Col.HEAD) else GradientDrawable().apply {
+                setColor(Col.HEAD)
+                val r = dp(22).toFloat()
+                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
+            }
+            setPadding(dp(8), dp(14), dp(14), dp(16))
         }
-        head.addView(btn("←", Col.RED, Color.WHITE) { finish() }.apply { textSize = 22f })
+        head.addView(btn("←", Color.TRANSPARENT, Color.WHITE) { finish() }.apply { textSize = 22f })
         head.addView(label("Historial y gráficas", 24f, Color.WHITE, true), lp(0, WRAP, 1f))
         head.addView(btn("Actualizar", Color.WHITE, Col.RED) { load() }.apply { textSize = 13f })
         col.addView(head)
-        if (Theme.xmas) col.addView(Garland(this).apply { setBackgroundColor(Col.RED) })
+        if (Theme.xmas) col.addView(Garland(this).apply { setBackgroundColor(Col.HEAD) })
 
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), 0) }
         col.addView(body)
@@ -195,8 +202,8 @@ class HistoryActivity : Activity() {
         formDateBtn = btn("", Col.BG, Col.INK) { pickDate() }
         fBox.addView(formDateBtn, lp(MATCH, WRAP))
         val fRow = row().apply { setPadding(0, dp(6), 0, 0) }
-        formTotal = EditText(this).apply { hint = "Turnos"; inputType = InputType.TYPE_CLASS_NUMBER }
-        formOk = EditText(this).apply { hint = "≤15 min"; inputType = InputType.TYPE_CLASS_NUMBER }
+        formTotal = EditText(this).apply { hint = "Turnos"; inputType = InputType.TYPE_CLASS_NUMBER }.styled()
+        formOk = EditText(this).apply { hint = "≤15 min"; inputType = InputType.TYPE_CLASS_NUMBER }.styled()
         fRow.addView(formTotal, lp(0, WRAP, 1f))
         fRow.addView(formOk, lp(0, WRAP, 1f))
         fRow.addView(btn("Guardar", Col.INK, Color.WHITE) { saveOfficial() })
@@ -215,8 +222,8 @@ class HistoryActivity : Activity() {
     private fun card(t: String, help: String, content: View, noteView: TextView): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Col.CARD, dp(14).toFloat(), dp(1), Col.LINE)
-            setPadding(dp(14), dp(12), dp(14), dp(14))
+            soft(18)
+            setPadding(dp(16), dp(14), dp(16), dp(16))
         }
         box.addView(label(t, 18f, Col.INK, true))
         box.addView(label(help, 13f, Col.MUTE).apply { setPadding(0, dp(2), 0, dp(10)) })
@@ -257,9 +264,9 @@ class HistoryActivity : Activity() {
     private val GREEN_HEAD = Color.parseColor("#7CB342")
     private fun cellColor(p: Double?) = when {
         p == null -> Col.CARD
-        p >= 90 -> Color.parseColor("#AED581")
-        p >= 60 -> Color.parseColor("#FFF176")
-        else -> Color.parseColor("#E57373")
+        p >= 90 -> Color.parseColor(if (Theme.dark) "#2E6B45" else "#AED581")
+        p >= 60 -> Color.parseColor(if (Theme.dark) "#7A6A1E" else "#FFF176")
+        else -> Color.parseColor(if (Theme.dark) "#8A3A35" else "#E57373")
     }
 
     private fun tableRow(cells: List<String>, kind: Int, pct: Double? = null, zebra: Boolean = false): View {
@@ -267,13 +274,20 @@ class HistoryActivity : Activity() {
         val weights = listOf(1.5f, 1f, 1f, 1f, 1.25f)
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(when (kind) { 1 -> GREEN_HEAD; 2 -> Color.parseColor("#E3E3E3"); else -> if (zebra) Color.parseColor("#F7F7F5") else Col.CARD })
+            setBackgroundColor(when (kind) {
+                1 -> GREEN_HEAD
+                2 -> Color.parseColor(if (Theme.dark) "#2B2E35" else "#E3E3E3")
+                else -> if (zebra) Color.parseColor(if (Theme.dark) "#1A1C20" else "#F7F7F5") else Col.CARD
+            })
         }
         cells.forEachIndexed { i, t ->
             val tv = label(t, if (kind == 1) 12f else 14f, if (kind == 1) Color.WHITE else Col.INK, kind != 0 || i == 4).apply {
                 gravity = if (i == 0) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.END or Gravity.CENTER_VERTICAL
                 setPadding(dp(6), dp(8), dp(6), dp(8))
-                if (i == 4 && kind != 1) setBackgroundColor(cellColor(pct))
+                if (i == 4 && kind != 1) {
+                    setBackgroundColor(cellColor(pct))
+                    if (pct != null) setTextColor(if (Theme.dark) Color.WHITE else Col.DARK_INK)
+                }
             }
             r.addView(tv, LinearLayout.LayoutParams(0, WRAP, weights[i]))
         }
@@ -354,7 +368,9 @@ class HistoryActivity : Activity() {
     private fun pickDate() {
         val c = Calendar.getInstance()
         try { c.time = iso.parse(formDate)!! } catch (_: Exception) {}
-        DatePickerDialog(this, { _, y, m, d ->
+        DatePickerDialog(this,
+            if (Theme.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert,
+            { _, y, m, d ->
             formDate = "%04d-%02d-%02d".format(y, m + 1, d)
             TurnStore.resumen[formDate]?.takeIf { it.official }?.let {
                 formTotal.setText(it.total.toString()); formOk.setText(it.ok.toString())
@@ -386,7 +402,7 @@ class HistoryActivity : Activity() {
             r1.addView(stat("Nivel de servicio", pctText(off.pct), levelColor(off.pct)), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
             r1.addView(stat("Clientes", MonthGoal.fmtN(off.total), Col.INK), lp(0, WRAP, 1f))
             r2.addView(stat("15 min o menos", MonthGoal.fmtN(off.ok), Col.OK), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
-            r2.addView(stat("Vencidos (+15 min)", MonthGoal.fmtN(off.total - off.ok), if (off.total > off.ok) Col.RED else Col.OK), lp(0, WRAP, 1f))
+            r2.addView(stat("Vencidos (+15 min)", MonthGoal.fmtN(off.total - off.ok), if (off.total > off.ok) Col.BAD else Col.OK), lp(0, WRAP, 1f))
             summary.addView(r1)
             summary.addView(r2, lp(MATCH, WRAP).apply { topMargin = dp(6) })
             summary.addView(label("Datos oficiales del reporte." + if (dd.turns.isEmpty()) " Las gráficas por hora no tienen datos porque ese día no se usó la app." else "",
@@ -400,7 +416,7 @@ class HistoryActivity : Activity() {
         r1.addView(stat("Nivel de servicio", pctText(lv.pct), levelColor(lv.pct)), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
         r1.addView(stat("Clientes", "$clients", Col.INK), lp(0, WRAP, 1f))
         r2.addView(stat("Espera promedio", avg?.let { dur(it) } ?: "–", avg?.let { waitColor(it) } ?: Col.INK), lp(0, WRAP, 1f).apply { marginEnd = dp(6) })
-        r2.addView(stat("Vencidos (+15 min)", "${lv.over15}", if (lv.over15 > 0) Col.RED else Col.OK), lp(0, WRAP, 1f))
+        r2.addView(stat("Vencidos (+15 min)", "${lv.over15}", if (lv.over15 > 0) Col.BAD else Col.OK), lp(0, WRAP, 1f))
         summary.addView(r1)
         summary.addView(r2, lp(MATCH, WRAP).apply { topMargin = dp(6) })
         val lines = mutableListOf<String>()
@@ -431,7 +447,7 @@ class HistoryActivity : Activity() {
         arrivals.setData(
             hours.map { hourShort(it) },
             counts.map { it.toFloat() },
-            counts.map { if (it == peak && peak > 0) Col.RED else Color.parseColor("#F2A39D") },
+            counts.map { if (it == peak && peak > 0) Col.RED else Color.parseColor(if (Theme.dark) "#7A3A35" else "#F2A39D") },
             counts.map { if (it > 0) "$it" else "" }
         )
         if (peak == 0) { arrivalsNote.text = "Sin turnos este día."; return }
@@ -465,7 +481,7 @@ class HistoryActivity : Activity() {
             }
             else -> "Se pasó de 15 min en promedio: " + over.joinToString(", ") { "${hourText(it.first)} (${Math.round(it.second)} min)" } + "."
         }
-        waitsNote.setTextColor(if (over.isEmpty()) Col.INK else Col.RED)
+        waitsNote.setTextColor(if (over.isEmpty()) Col.INK else Col.BAD)
     }
 
     private fun renderDist(dd: DayData) {
@@ -578,7 +594,7 @@ class HistoryActivity : Activity() {
 
     private fun stat(name: String, value: String, color: Int): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(Col.CARD, dp(12).toFloat(), dp(1), Col.LINE)
+        soft(14)
         setPadding(dp(12), dp(8), dp(12), dp(10))
         addView(label(name, 12f, Col.MUTE))
         addView(label(value, 24f, color, true))

@@ -1,6 +1,7 @@
 package com.hieloeterno.turnos
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -18,7 +19,10 @@ import kotlin.random.Random
  */
 object Theme {
     private const val KEY = "navidad" // "auto", "on", "off"
+    private const val KEY_DARK = "oscuro" // "auto" (según el celular), "on", "off"
     var xmas = false
+        private set
+    var dark = false
         private set
 
     val GREEN = Color.parseColor("#1E6B43")
@@ -27,13 +31,33 @@ object Theme {
     val SNOW_BG = Color.parseColor("#FBF8F3")
 
     fun load(ctx: Context) {
-        val mode = ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).getString(KEY, "auto")
-        xmas = when (mode) {
+        val sp = ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE)
+        xmas = when (sp.getString(KEY, "auto")) {
             "on" -> true
             "off" -> false
             else -> season()
         }
+        dark = when (sp.getString(KEY_DARK, "auto")) {
+            "on" -> true
+            "off" -> false
+            else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        }
     }
+
+    /** "auto", "on" u "off". */
+    fun darkMode(ctx: Context): String =
+        ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).getString(KEY_DARK, "auto") ?: "auto"
+
+    fun setDarkMode(ctx: Context, mode: String) {
+        ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).edit().putString(KEY_DARK, mode).apply()
+        load(ctx)
+    }
+
+    /** Botón rápido de la luna: pasa de claro a oscuro y viceversa. */
+    fun flipDark(ctx: Context) = setDarkMode(ctx, if (dark) "off" else "on")
+
+    /** Botón de ajustes: automático → oscuro → claro. */
+    fun cycleDark(ctx: Context) = setDarkMode(ctx, when (darkMode(ctx)) { "auto" -> "on"; "on" -> "off"; else -> "auto" })
 
     fun toggle(ctx: Context) {
         val next = if (xmas) "off" else "on"
@@ -208,12 +232,12 @@ class BubbleView(ctx: Context) : View(ctx) {
         }
         c.drawCircle(cx, cy, r, fill)
         stroke.strokeWidth = (if (state == 2) 5f else if (xmas) 3f else 2f) * d
-        stroke.color = when { state == 2 -> Col.INK; xmas -> Theme.GOLD; else -> Color.WHITE }
+        stroke.color = when { state == 2 -> Col.DARK_INK; xmas -> Theme.GOLD; else -> Color.WHITE }
         c.drawCircle(cx, cy, r - stroke.strokeWidth / 2, stroke)
         if (xmas && state != 2) c.drawOval(cx - r * 0.55f, cy - r * 0.72f, cx - r * 0.05f, cy - r * 0.38f, shine)
 
         // Número
-        txt.color = if (state == 1) Col.INK else Color.WHITE
+        txt.color = if (state == 1) Col.DARK_INK else Color.WHITE
         val ty = cy + (if (xmas) 6 * d else 0f) - (txt.descent() + txt.ascent()) / 2
         c.drawText(text, cx, ty, txt)
 

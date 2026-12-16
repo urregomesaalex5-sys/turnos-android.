@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.OvershootInterpolator
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -45,6 +46,8 @@ class BubbleService : Service() {
     private lateinit var bubbleLp: WindowManager.LayoutParams
     private var panel: LinearLayout? = null
     private var panelLp: WindowManager.LayoutParams? = null
+    /** Paneles que se están cerrando con animación (para quitarlos aunque se apague el servicio). */
+    private val closing = mutableListOf<View>()
     private var tab = 0 // 0 = generar, 1 = espera
     private var lastMsg = "Toca una letra para sacar el siguiente turno."
     private var estLetter: String? = null
@@ -110,6 +113,7 @@ class BubbleService : Service() {
         handler.removeCallbacksAndMessages(null)
         TurnStore.removeListener(listener)
         closePanel()
+        closing.toList().forEach { removePanelView(it) }
         try { wm.removeView(bubble) } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -218,14 +222,14 @@ class BubbleService : Service() {
     }
 
     private fun togglePanel() {
-        if (panel == null) openPanel() else closePanel()
+        if (panel == null) openPanel() else closePanel(true)
     }
 
     private fun openPanel() {
         val p = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = if (Theme.xmas) rounded(Theme.SNOW_BG, dp(18).toFloat(), dp(2), Theme.GOLD)
-                         else rounded(Col.CARD, dp(18).toFloat(), dp(1), Col.LINE)
+            background = if (Theme.xmas) rounded(Col.PANEL, dp(20).toFloat(), dp(2), Theme.GOLD)
+                         else rounded(Col.PANEL, dp(20).toFloat(), dp(1), Col.LINE)
             setPadding(dp(12), dp(if (Theme.xmas) 0 else 10), dp(12), dp(12))
             clipToOutline = true
         }
@@ -235,14 +239,38 @@ class BubbleService : Service() {
         wm.addView(p, lp)
         positionPanel()
         render()
+        // El panel se abre creciendo desde la burbuja
+        if (Theme.animationsOn(this)) {
+            val onLeft = lp.x < bubbleLp.x
+            p.pivotX = if (onLeft) panelWidth.toFloat() else 0f
+            p.pivotY = (bubbleLp.y + bubbleH / 2 - lp.y).toFloat().coerceAtLeast(0f)
+            p.alpha = 0f
+            p.scaleX = 0.75f
+            p.scaleY = 0.75f
+            p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(230)
+                .setInterpolator(OvershootInterpolator(1.1f)).start()
+        }
     }
 
-    private fun closePanel() {
+    private fun closePanel(animate: Boolean = false) {
         handler.removeCallbacks(secTick)
         clockView = null
-        panel?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        val p = panel
         panel = null
         panelLp = null
+        if (p == null) return
+        if (animate && Theme.animationsOn(this)) {
+            closing.add(p)
+            p.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(140).start()
+            handler.postDelayed({ removePanelView(p) }, 150)
+        } else {
+            removePanelView(p)
+        }
+    }
+
+    private fun removePanelView(p: View) {
+        closing.remove(p)
+        try { wm.removeView(p) } catch (_: Exception) {}
     }
 
     /** Pone el panel al lado de la burbuja, hacia el centro de la pantalla. */
@@ -278,9 +306,9 @@ class BubbleService : Service() {
         handler.post(secTick)
         head.addView(btn("Abrir app", Col.BG, Col.INK) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            closePanel()
+            closePanel(true)
         }.apply { textSize = 13f })
-        head.addView(btn("×", Col.CARD, Col.MUTE) { closePanel() }.apply { textSize = 22f })
+        head.addView(btn("×", Col.PANEL, Col.MUTE) { closePanel(true) }.apply { textSize = 22f })
         p.addView(head)
 
         // Pestañas
@@ -308,14 +336,17 @@ class BubbleService : Service() {
             val busy = l in TurnStore.pending
             val green = Theme.xmas && TurnStore.letters.indexOf(l) % 2 == 1
             val b = btn(keyText(l, if (busy) "sacando…" else "sigue $l${TurnStore.next(l)}"),
-                if (green) Theme.GREEN_SOFT else Col.RED_SOFT, if (green) Theme.GREEN else Col.RED) {
-                if (l !in TurnStore.pending) TurnStore.generate(l) { t ->
-                    lastMsg = "Último: ${t.code} · ${hm(t.created)}"
-                    render()
+                if (green) Col.GREEN_SOFT else Col.RED_SOFT, if (green) Theme.GREEN else Col.BAD) {
+                if (l !in TurnStore.pending) {
+                    Sound.play(this, false)
+                    TurnStore.generate(l) { t ->
+                        lastMsg = "Último: ${t.code} · ${hm(t.created)}"
+                        render()
+                    }
                 }
             }.apply {
                 if (busy) alpha = 0.55f
-                if (Theme.xmas) background = rounded(if (green) Theme.GREEN_SOFT else Col.RED_SOFT, dp(10).toFloat(), dp(2), Theme.GOLD)
+                if (Theme.xmas) background = rounded(if (green) Col.GREEN_SOFT else Col.RED_SOFT, dp(14).toFloat(), dp(2), Theme.GOLD)
                 textSize = 12f
                 setPadding(dp(2), dp(8), dp(2), dp(8))
             }
@@ -348,7 +379,7 @@ class BubbleService : Service() {
         val lv = TurnStore.level()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Col.BG, dp(12).toFloat())
+            background = rounded(Col.BG, dp(14).toFloat())
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
         val top = row()
@@ -361,14 +392,14 @@ class BubbleService : Service() {
         box.addView(label(Goal.text(lv, Goal.get(this)), 12f, Col.INK, true).apply { setPadding(0, dp(4), 0, 0) })
         p.addView(box, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
         Alerts.banner(now)?.let { (txt, red) ->
-            p.addView(label(txt, 14f, if (red) Color.WHITE else Col.INK, true).apply {
-                background = rounded(if (red) Col.RED else Col.WARN, dp(10).toFloat())
+            p.addView(label(txt, 14f, if (red) Color.WHITE else Col.DARK_INK, true).apply {
+                background = rounded(if (red) Col.RED else Col.WARN, dp(12).toFloat())
                 setPadding(dp(10), dp(8), dp(10), dp(8))
             }, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
         }
 
         val sum = "${waiting.size} en espera · límite 15 min" + if (late > 0) " · $late pasados" else ""
-        p.addView(label(sum, 13f, if (late > 0) Col.RED else Col.MUTE, late > 0).apply { setPadding(dp(2), 0, 0, dp(6)) })
+        p.addView(label(sum, 13f, if (late > 0) Col.BAD else Col.MUTE, late > 0).apply { setPadding(dp(2), 0, 0, dp(6)) })
         if (waiting.isEmpty()) {
             p.addView(label("Nadie esperando.", 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, dp(8)) })
             return
@@ -384,7 +415,7 @@ class BubbleService : Service() {
             r.addView(label(t.code, 20f, Col.INK, true), lp(dp(64), WRAP))
             val txt = hm(t.created) + " · " + (if (w > TurnStore.LIMIT_MS) "excedido " else "") + dur(w)
             r.addView(label(txt, 13f, waitColor(w), w > TurnStore.LIMIT_MS), lp(0, WRAP, 1f))
-            r.addView(btn("Llamar", Col.RED, Color.WHITE) { TurnStore.call(t.id) }.apply {
+            r.addView(btn("Llamar", Col.RED, Color.WHITE) { Sound.play(this, true); TurnStore.call(t.id) }.apply {
                 textSize = 13f
                 minHeight = dp(38); minimumHeight = dp(38)
             })
@@ -415,11 +446,11 @@ class BubbleService : Service() {
         val e = TurnStore.estimate(estLetter)
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(Col.RED_SOFT, dp(12).toFloat())
+            background = rounded(Col.RED_SOFT, dp(14).toFloat())
             setPadding(dp(12), dp(8), dp(12), dp(10))
         }
-        box.addView(label("Dígale al cliente", 12f, Col.RED))
-        box.addView(label("${e.tellLow} a ${e.tellHigh} min", 28f, Col.RED, true))
+        box.addView(label("Dígale al cliente", 12f, Col.BAD))
+        box.addView(label("${e.tellLow} a ${e.tellHigh} min", 28f, Col.BAD, true))
         p.addView(box, lp(MATCH, WRAP))
         val (ex, det) = estimateLines(e)
         p.addView(label(ex, 15f, Col.INK, true).apply { setPadding(dp(2), dp(8), 0, 0) })
