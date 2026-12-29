@@ -79,7 +79,7 @@ class MainActivity : Activity() {
         TurnStore.init(this)
         Theme.load(this)
         shownUndo = TurnStore.undoVersion
-        wide = widthDp >= 720
+        wide = widthDp >= 720 && resources.configuration.screenHeightDp >= 480
         pendingBubble = savedInstanceState?.getBoolean("burbuja") ?: false
         window.setBackgroundDrawable(ColorDrawable(Col.BG))
         setContentView(build())

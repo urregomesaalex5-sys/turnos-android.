@@ -71,7 +71,7 @@ class BubbleService : Service() {
 
     private val bubbleSize get() = dp(66)
     /** Más alta en Navidad para que quepa el gorro. */
-    private val bubbleH get() = if (Theme.xmas) dp(84) else dp(66)
+    private val bubbleH get() = if (Theme.xmas) dp(94) else dp(66)
     private val panelWidth get() = minOf(dp(320), screenW - dp(16))
     private val screenW get() = resources.displayMetrics.widthPixels
     private val screenH get() = resources.displayMetrics.heightPixels
@@ -406,7 +406,7 @@ class BubbleService : Service() {
                 u.pctInfo.text = if (lv.total == 0) "nivel de servicio" else "${lv.ok} de ${lv.total} a tiempo"
                 u.bar.set(lv.pct, goal, levelFill(lv.pct))
                 u.empty.visibility = if (waiting.isEmpty()) View.VISIBLE else View.GONE
-                u.scroll.maxH = (screenH - dp(390)).coerceIn(dp(120), dp(330))
+                u.scroll.maxH = (screenH - dp(470)).coerceIn(dp(110), dp(330))
                 u.list.set(waiting)
             }
             else -> {

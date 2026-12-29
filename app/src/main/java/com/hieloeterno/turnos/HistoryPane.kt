@@ -144,7 +144,16 @@ class HistoryPane(a: MainActivity) : Pane(a) {
 
     private fun force() { drawn = null; render() }
 
+    private var today = TurnStore.day
     override fun render() {
+        if (TurnStore.day != today) {
+            // Pasó la medianoche con el historial abierto: "Hoy" ahora es otro día
+            if (selected == today) selected = TurnStore.day
+            if (monthSel == today.substring(0, 7)) monthSel = TurnStore.day.substring(0, 7)
+            today = TurnStore.day
+            load()
+            return
+        }
         // Los datos viejos no cambian: solo se redibuja si llegó o salió algo de hoy.
         val lv = TurnStore.level()
         val key = listOf(mode, selected, monthSel, yearSel, formDate, days.size, lv.total, lv.ok, TurnStore.turns.size, TurnStore.day,
