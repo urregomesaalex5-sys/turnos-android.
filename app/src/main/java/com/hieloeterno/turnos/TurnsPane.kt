@@ -19,7 +19,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     // Encabezado
     private val hero = FrameLayout(a)
     private val heroIn = a.column()
-    private val pct = a.label("– %", 52f, Color.WHITE, BOLD)
+    private val pct = a.label("– %", if (a.wide) 52f else 46f, Color.WHITE, BOLD)
     private val goalLine = a.label("", 15f, Col.NIGHT_MUTE)
     private val bar = LevelBar(a, Color.parseColor("#303644"), Color.WHITE)
     private val sWait = Stat(a, "en espera", 24f, Col.NIGHT_MUTE)
@@ -87,12 +87,18 @@ class TurnsPane(a: MainActivity) : Pane(a) {
                 .apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) })
         }
         heroIn.addView(top)
-        heroIn.addView(pct, lp(WRAP, WRAP).top(dp(8)))
+        // En celular los datos van al lado del %, para que las teclas quepan sin bajar
+        val st = LinearLayout(a)
+        val pr = a.row()
+        pr.addView(pct, lp(0, WRAP, 1f))
+        if (!a.wide) {
+            pr.addView(sWait)
+            pr.addView(sLate, lp(WRAP, WRAP).apply { marginStart = dp(18) })
+        } else for (s in listOf(sWait, sLate, sAvg)) st.addView(s, lp(0, WRAP, 1f))
+        heroIn.addView(pr, lp(MATCH, WRAP).top(dp(8)))
         heroIn.addView(bar, lp(MATCH, WRAP).top(dp(10)))
         heroIn.addView(goalLine, lp(MATCH, WRAP).top(dp(8)))
-        val st = LinearLayout(a)
-        for (s in listOf(sWait, sLate, sAvg)) st.addView(s, lp(0, WRAP, 1f))
-        heroIn.addView(st, lp(MATCH, WRAP).top(dp(16)))
+        if (a.wide) heroIn.addView(st, lp(MATCH, WRAP).top(dp(16)))
         heroIn.setPadding(dp(20), dp(16), dp(20), dp(if (xmas) 34 else 20))
         heroIn.setOnClickListener { a.select(1) }
         hero.addView(heroIn, flp(MATCH, WRAP))
@@ -280,6 +286,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
             minimumHeight = dp(52)
             setPadding(dp(16), dp(6), dp(16), dp(6))
             code.minWidth = dp(66)
+            info.maxLines = 1; w.maxLines = 1
             addView(code, lp(WRAP, WRAP).apply { marginEnd = dp(8) })
             addView(info, lp(0, WRAP, 1f))
             addView(w)
@@ -290,7 +297,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
             val c = t.called ?: return
             val ms = c - t.created
             code.text = t.code
-            info.text = "Llamado ${hm(c)}"
+            info.text = hm(c)
             w.text = "esperó ${dur(ms)}"
             w.setTextColor(waitColor(ms))
         }

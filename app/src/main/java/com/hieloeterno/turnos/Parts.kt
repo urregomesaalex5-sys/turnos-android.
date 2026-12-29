@@ -205,16 +205,17 @@ class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() 
         setPadding(h, ctx.dp(if (compact) 8 else 10), ctx.dp(if (compact) 8 else 10), ctx.dp(if (compact) 9 else 12))
         val r = ctx.row()
         code.maxLines = 1
-        code.minWidth = ctx.dp(if (compact) 54 else 74)
+        code.minWidth = ctx.dp(if (compact) 52 else 64)
         r.addView(code, lp(WRAP, WRAP).apply { marginEnd = ctx.dp(8) })
         val mid = ctx.column()
         big.maxLines = 1; small.maxLines = 1
         mid.addView(big)
         mid.addView(small, lp(WRAP, WRAP).top(ctx.dp(2)))
         r.addView(mid, lp(0, WRAP, 1f))
-        if (onRemove != null) r.addView(ctx.iconBtn(R.drawable.ic_close, "Quitar turno") { onRemove() })
+        if (onRemove != null) r.addView(ctx.iconBtn(R.drawable.ic_close, "Quitar turno") { onRemove() }.apply { layoutParams = lp(ctx.dp(44), ctx.dp(48)) })
         r.addView(ctx.btn("Llamar", Col.INK, Col.ON_INK, if (compact) 15f else 16f) { onCall() }.apply {
-            if (compact) { setPadding(ctx.dp(12), 0, ctx.dp(12), 0); minHeight = ctx.dp(44); minimumHeight = ctx.dp(44) }
+            setPadding(ctx.dp(if (compact) 12 else 15), 0, ctx.dp(if (compact) 12 else 15), 0)
+            if (compact) { minHeight = ctx.dp(44); minimumHeight = ctx.dp(44) }
         })
         addView(r)
         addView(bar, lp(MATCH, WRAP).apply { topMargin = ctx.dp(8); marginEnd = ctx.dp(if (compact) 2 else 6) })
@@ -227,9 +228,9 @@ class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() 
         big.setTextColor(waitColor(w))
         val st = Alerts.stage(t, now)
         small.put(when (st) {
-            2 -> "Vencido · ${hm(t.created)}"
+            2 -> "Vencido"
             1 -> "Vence en ${((TurnStore.LIMIT_MS - w) / 60_000L + 1).coerceIn(1, 5)} min"
-            else -> hm(t.created)
+            else -> "desde ${hm(t.created).take(5).trimEnd('\u00A0')}"
         })
         bar.set(w)
         if (st != stage) {
@@ -336,7 +337,7 @@ class Gauge(ctx: Context) : FrameLayout(ctx) {
     init {
         addView(arc, flp(MATCH, MATCH))
         val c = ctx.column().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        c.addView(num); c.addView(sub, lp(WRAP, WRAP).top(ctx.dp(4)))
+        c.addView(num, lp(WRAP, WRAP)); c.addView(sub, lp(WRAP, WRAP).top(ctx.dp(4)))
         addView(c, flp(WRAP, WRAP, Gravity.CENTER).apply { topMargin = ctx.dp(18) })
     }
     fun set(pct: Double?, goal: Int, text: String) {

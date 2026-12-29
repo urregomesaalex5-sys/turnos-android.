@@ -54,7 +54,7 @@ data class DayData(val date: String, val turns: List<Turn>, val baseTotal: Int, 
 
 /**
  * Cálculo de espera para un cliente que llega ahora.
- * [exactMin] sale de los turnos delante y de cada cuánto se están llamando;
+ * [exactMin] sale de los turnos delante y de lo que está tomando cada puesto ([intervalMin]);
  * [tellLow]..[tellHigh] es el rango redondeado hacia arriba para decírselo al cliente.
  */
 data class Estimate(
@@ -370,31 +370,38 @@ object TurnStore {
 
     /**
      * Cuánto esperaría un cliente que saca turno ahora (de una letra, o de todas si es null).
-     * Exacto: (turnos delante + 1) × cada cuánto se están llamando en los últimos 45 min.
-     * Para el cliente: lo más alto entre eso y la espera reciente, redondeado hacia arriba a 5 min.
+     * Mira los llamados de los últimos 90 min: cuánto esperó cada uno y cuántos tenía adelante
+     * cuando llegó. De ahí sale cuánto toma "cada puesto en la fila", y se multiplica por los
+     * puestos de hoy. (Contar solo cada cuánto se llama daba de más cuando había poca gente.)
+     * Para el cliente se redondea hacia arriba a 5 min y nunca menos que lo que lleva el primero.
      */
     fun estimate(letter: String?): Estimate {
         val n = now()
-        val win = 45 * 60_000L
-        val mine = if (letter == null) turns else turns.filter { it.letter == letter }
+        val mine = if (letter == null) turns.toList() else turns.filter { it.letter == letter }
         val ahead = mine.count { it.called == null }
-        val recent = mine.filter { val c = it.called; c != null && n - c <= win }
-        val dayStart = turns.minOfOrNull { it.created } ?: n
-        val span = (n - dayStart).coerceIn(10 * 60_000L, win)
-        val interval = if (recent.size >= 2) span / 60_000.0 / recent.size else null
-        val exact = if (interval != null) ceil((ahead + 1) * interval).toInt()
-                    else if (ahead == 0 && recent.isNotEmpty()) 1 else null
-        val recentAvg = avgWait(recent)?.let { Math.round(it / 60_000.0).toInt() }
-            ?: avgWait(mine)?.let { Math.round(it / 60_000.0).toInt() }
-        // Lo que ya lleva esperando el primero de la fila también cuenta.
-        val oldest = mine.filter { it.called == null }.minOfOrNull { it.created }
-            ?.let { ((n - it) / 60_000L).toInt() } ?: 0
-        val base = listOfNotNull(exact, recentAvg, if (ahead > 0) oldest else null).maxOrNull()
-        val enough = interval != null || recentAvg != null
-        val b = base ?: 10
+        val done = mine.filter { it.called != null }
+        val recent = done.filter { n - it.called!! <= 90 * 60_000L }
+        // Con muy pocos de esa letra, sirve mejor lo que pasó con todas
+        val sample = if (recent.size >= 3 || letter == null) recent
+            else turns.filter { val c = it.called; c != null && n - c <= 90 * 60_000L }
+        var places = 0
+        var waitSum = 0L
+        for (t in sample) {
+            places += 1 + turns.count {
+                it.id != t.id && it.letter.let { l -> letter == null || l == t.letter } && it.created < t.created && (it.called ?: Long.MAX_VALUE) > t.created
+            }
+            waitSum += t.called!! - t.created
+        }
+        val perPlace = if (sample.size >= 3 && places > 0) waitSum / 60_000.0 / places else null
+        val exact = perPlace?.let { ceil((ahead + 1) * it).toInt().coerceAtLeast(1) }
+        val recentAvg = (avgWait(recent) ?: avgWait(done))?.let { (it / 60_000).toInt() }
+        val oldest = mine.filter { it.called == null }.minOfOrNull { it.created }?.let { ((n - it) / 60_000L).toInt() } ?: 0
+        val base = listOfNotNull(exact ?: recentAvg, if (ahead > 0) oldest else null).maxOrNull()
+        val enough = exact != null || recentAvg != null
+        val b = if (enough) base ?: 10 else maxOf(10, base ?: 0)
         val low = (ceil(b.coerceAtLeast(1) / 5.0).toInt() * 5).coerceAtLeast(5)
         val high = low + if (low >= 20) 10 else 5
-        return Estimate(ahead, interval, exact, recentAvg, low, high, enough)
+        return Estimate(ahead, perPlace, exact, recentAvg, low, high, enough)
     }
 
     // ---------- Acciones ----------

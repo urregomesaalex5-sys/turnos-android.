@@ -116,7 +116,7 @@ class LevelPane(a: MainActivity) : Pane(a) {
         split.set(lv)
         goalSeg.set(Goal.options.map { "$it %" }, Goal.options.indexOf(goal))
         goalText.text = Goal.text(lv, goal)
-        goalText.setTextColor(if (lv.pct == null) Col.MUTE else if (lv.pct + 1e-9 >= goal) Col.OK else Col.BAD)
+        goalText.setTextColor(if (lv.pct == null) Col.MUTE else if (lv.pct + 1e-9 >= goal) Col.OK else Col.INK)
 
         val ym = TurnStore.day.substring(0, 7)
         val mg = MonthGoal.get(a)
@@ -127,7 +127,7 @@ class LevelPane(a: MainActivity) : Pane(a) {
         monthSub.text = if (m.total == 0) "Sin datos este mes" else "${MonthGoal.fmtN(m.ok)} de ${MonthGoal.fmtN(m.total)} a tiempo"
         monthSeg.set(MonthGoal.options.map { "$it %" }, MonthGoal.options.indexOf(mg))
         monthTail.text = MonthGoal.text(ym, mg).second
-        monthTail.setTextColor(if (m.pct != null && m.pct!! + 1e-9 >= mg) Col.OK else Col.BAD)
+        monthTail.setTextColor(if (m.pct != null && m.pct!! + 1e-9 >= mg) Col.OK else Col.INK)
 
         val on = TurnStore.baseTotal > 0
         baseInfo.visibility = if (on) View.VISIBLE else View.GONE

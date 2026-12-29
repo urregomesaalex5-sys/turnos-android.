@@ -157,19 +157,19 @@ class MainActivity : Activity() {
         }
 
         snack = row().apply {
-            background = rounded(if (Theme.dark) Color.parseColor("#F1F2F5") else Col.NIGHT, dp(16).toFloat())
+            background = rounded(Color.parseColor("#F4F5F8"), dp(16).toFloat())
             setPadding(dp(18), dp(4), dp(6), dp(4))
-            elevation = dp(6).toFloat()
+            elevation = dp(10).toFloat()
             visibility = View.GONE
         }
-        val fg = if (Theme.dark) Col.DARK_INK else Color.WHITE
-        snackText = label("", 17f, fg, SEMI)
+        snackText = label("", 18f, Col.DARK_INK, SEMI)
         snack.addView(snackText, lp(0, WRAP, 1f))
-        snack.addView(btn("Deshacer", Color.TRANSPARENT, if (Theme.dark) Color.parseColor("#8F5A00") else Color.parseColor("#FFC74A")) {
+        snack.addView(btn("Deshacer", Color.TRANSPARENT, Color.parseColor("#8F5A00")) {
             TurnStore.undo(); showSnack(false)
         })
-        root.addView(snack, flp(if (wide) dp(460) else MATCH, WRAP, Gravity.BOTTOM or (if (wide) Gravity.CENTER_HORIZONTAL else Gravity.START)).apply {
-            setMargins(dp(14), 0, dp(14), dp(16))
+        // El aviso sale arriba, sobre el encabezado: abajo taparía las teclas y las filas
+        root.addView(snack, flp(if (wide) dp(400) else MATCH, WRAP, Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(if (wide) 96 + 32 else 12), 0, dp(12), 0)
         })
 
         root.setOnApplyWindowInsetsListener { _, ins ->
@@ -197,7 +197,7 @@ class MainActivity : Activity() {
 
     private class NavItem(val box: LinearLayout, val pill: FrameLayout, val ic: ImageView, val tx: TextView)
 
-    private fun navItem(i: Int, night: Boolean): View {
+    private fun navItem(i: Int): View {
         val names = listOf("Turnos", "Nivel", "Historial", "Ajustes")
         val icons = listOf(R.drawable.ic_ticket, R.drawable.ic_gauge, R.drawable.ic_chart, R.drawable.ic_sliders)
         val b = column().apply { gravity = Gravity.CENTER; contentDescription = names[i] }
@@ -216,19 +216,19 @@ class MainActivity : Activity() {
 
     private fun buildBottomNav() = LinearLayout(this).apply {
         setBackgroundColor(Col.CARD)
-        for (i in 0..3) addView(navItem(i, false), lp(0, WRAP, 1f))
+        for (i in 0..3) addView(navItem(i), lp(0, WRAP, 1f))
     }
 
     private fun buildRail() = column().apply {
-        setBackgroundColor(Col.NIGHT)
+        setBackgroundColor(Col.CARD)
         gravity = Gravity.CENTER_HORIZONTAL
         val logo = FrameLayout(context).apply { background = rounded(Col.RED, dp(14).toFloat()) }
         logo.addView(icon(R.drawable.ic_ticket, Color.WHITE, 28), flp(dp(28), dp(28), Gravity.CENTER))
         addView(logo, lp(dp(48), dp(48)).apply { bottomMargin = dp(18) })
-        for (i in 0..3) addView(navItem(i, true), lp(MATCH, WRAP).top(dp(12)))
+        for (i in 0..3) addView(navItem(i), lp(MATCH, WRAP).top(dp(12)))
         addView(View(context), lp(1, 0, 1f))
-        addView(iconBtn(R.drawable.ic_bubble, "Burbuja flotante", Color.WHITE, Col.NIGHT_SOFT) { toggleBubble() })
-        addView(iconBtn(if (Theme.dark) R.drawable.ic_sun else R.drawable.ic_moon, "Cambiar claro u oscuro", Color.WHITE, Col.NIGHT_SOFT) { flipDark() }
+        addView(iconBtn(R.drawable.ic_bubble, "Burbuja flotante", Col.INK, Col.FIELD) { toggleBubble() })
+        addView(iconBtn(if (Theme.dark) R.drawable.ic_sun else R.drawable.ic_moon, "Cambiar claro u oscuro", Col.INK, Col.FIELD) { flipDark() }
             .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12) })
     }
 
@@ -252,10 +252,10 @@ class MainActivity : Activity() {
         navItems.forEachIndexed { k, n ->
             val on = k == i
             n.box.isSelected = on
-            val c = if (wide) (if (on) Color.WHITE else Col.NIGHT_MUTE) else (if (on) Col.INK else Col.MUTE)
+            val c = if (on) Col.INK else Col.MUTE
             n.ic.imageTintList = ColorStateList.valueOf(c)
             n.tx.setTextColor(c)
-            n.pill.background = if (on) rounded(if (wide) Col.NIGHT_SOFT else Col.FIELD, dp(16).toFloat()) else null
+            n.pill.background = if (on) rounded(Col.FIELD, dp(16).toFloat()) else null
         }
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
         updateCallBar()
@@ -306,12 +306,9 @@ class MainActivity : Activity() {
     }
 
     private fun placeSnack() {
-        if (wide) return
-        root.post {
-            val lift = (if (nav.visibility == View.VISIBLE) nav.height else 0) + (callWrap?.let { if (it.visibility == View.VISIBLE) it.height else 0 } ?: 0)
-            val p = snack.layoutParams as FrameLayout.LayoutParams
-            if (p.bottomMargin != lift + dp(12)) { p.bottomMargin = lift + dp(12); snack.layoutParams = p }
-        }
+        val p = snack.layoutParams as FrameLayout.LayoutParams
+        val m = topInset + dp(if (wide) 20 else 6)
+        if (p.topMargin != m) { p.topMargin = m; snack.layoutParams = p }
     }
 
     private fun showSnack(on: Boolean) {
@@ -320,12 +317,12 @@ class MainActivity : Activity() {
         if (on) {
             if (snack.visibility != View.VISIBLE) {
                 snack.visibility = View.VISIBLE
-                snack.alpha = 0f; snack.translationY = dp(24).toFloat()
+                snack.alpha = 0f; snack.translationY = -dp(24).toFloat()
             }
             snack.animate().alpha(1f).translationY(0f).setDuration(200).withEndAction(null).start()
             handler.postDelayed(hideSnack, 7_000)
         } else {
-            snack.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(160)
+            snack.animate().alpha(0f).translationY(-dp(24).toFloat()).setDuration(160)
                 .withEndAction { snack.visibility = View.GONE }.start()
         }
     }

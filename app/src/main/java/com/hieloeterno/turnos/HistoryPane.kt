@@ -30,9 +30,9 @@ class HistoryPane(a: MainActivity) : Pane(a) {
     private var loaded = 0L
     private var drawn: Any? = null
 
-    private val seg = Segment(a) { mode = it; force(); page.scroll.scrollTo(0, 0) }
+    private val seg = Segment(a, Col.CARD) { mode = it; force(); page.scroll.scrollTo(0, 0) }
     private val loading = a.row().apply { addView(a.spinner()); addView(a.label("Cargando historial…", 15f, Col.MUTE), lp(WRAP, WRAP).apply { marginStart = dp(10) }) }
-    private val picks = ChipRow(a)
+    private val picks = ChipRow(a, Col.CARD)
     private val title = a.label("", 24f, Col.INK, BOLD)
 
     // Tarjetas de cada vista: se muestran o esconden según la pestaña
@@ -209,7 +209,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val counts = hours.map { h -> dd.turns.count { hourOf(it.created) == h } }
         val peak = counts.maxOrNull() ?: 0
         arrivals.setData(hours.map { hourShort(it) }, counts.map { it.toFloat() },
-            counts.map { if (it == peak && peak > 0) Col.INK else if (Theme.dark) Color.parseColor("#4A5160") else Color.parseColor("#B9BFCB") },
+            counts.mapIndexed { i, n -> if (peak > 0 && n == peak && i == counts.indexOf(peak)) Col.INK else if (Theme.dark) Color.parseColor("#4A5160") else Color.parseColor("#B9BFCB") },
             counts.map { if (it > 0) "$it" else "" })
         if (peak == 0) { arrivalsNote.text = "Sin turnos este día."; return }
         val busy = hours[counts.indexOf(peak)]
@@ -268,11 +268,11 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         lineChart.visibility = if (vals.isEmpty()) View.GONE else View.VISIBLE
         lineNote.text = when {
             vals.isEmpty() -> "Todavía no hay turnos llamados."
-            vals.size == 1 -> "Va en ${Math.round(vals[0])} %."
+            vals.size == 1 -> "Va en ${Math.round(vals[0])}\u00A0%."
             else -> {
                 val low = vals.indices.minByOrNull { vals[it] }!!
-                "Empezó en ${Math.round(vals.first())} % y ${if (isToday) "va" else "terminó"} en ${Math.round(vals.last())} %." +
-                    "\nLo más bajo: ${Math.round(vals[low])} % a las ${hourText(hs[low])}."
+                "Empezó en ${Math.round(vals.first())}\u00A0% y ${if (isToday) "va" else "terminó"} en ${Math.round(vals.last())}\u00A0%." +
+                    "\nLo más bajo: ${Math.round(vals[low])}\u00A0% a las ${hourText(hs[low])}."
             }
         }
     }
@@ -281,7 +281,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val g = dd.turns.groupBy { it.letter }.entries.sortedByDescending { it.value.size }
         letters.setData(g.map { "${it.key}\n${it.value.size}" }, g.map { it.value.size.toFloat() },
             g.map { levelFill(TurnStore.levelOf(it.value, 0, 0).pct) },
-            g.map { e -> TurnStore.levelOf(e.value, 0, 0).pct?.let { "${Math.round(it)} %" } ?: "" })
+            g.map { e -> TurnStore.levelOf(e.value, 0, 0).pct?.let { "${Math.round(it)}\u00A0%" } ?: "" })
         lettersNote.text = "La más usada: ${g.first().key}, con ${g.first().value.size} clientes."
     }
 
@@ -310,7 +310,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         monthTable.removeAllViews()
         monthTable.addView(tableRow(listOf("Día", "Turnos", "A tiempo", "Nivel"), 1))
         var app = false
-        for (dt in dates.reversed()) {
+        for (dt in dates.sortedDescending()) {
             val ds = TurnStore.daySum(dt) ?: continue
             if (!ds.official) app = true
             monthTable.addView(tableRow(listOf(dayShort(dt) + if (ds.official) "" else " *", MonthGoal.fmtN(ds.total), MonthGoal.fmtN(ds.ok), pctText(ds.pct)), 0, ds.pct))
@@ -325,11 +325,11 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         trendDates = last
         val pcts = last.map { TurnStore.daySum(it)?.pct }
         trend.setData(last.map { shortDay(it) }, pcts.map { (it ?: 0.0).toFloat() }, pcts.map { levelFill(it) },
-            pcts.map { p -> p?.let { "${Math.round(it)}" } ?: "" }, ref = goal.toFloat(), refLabel = "Meta $goal", refColor = Col.INK, minMax = 100f)
+            pcts.map { p -> p?.let { "${Math.round(it)}" } ?: "" }, ref = goal.toFloat(), refLabel = "Meta $goal", refColor = Col.INK, minMax = 100f, inside = true)
         val known = last.zip(pcts).mapNotNull { (d, p) -> p?.let { d to it } }
         trendNote.text = if (known.size < 2) "Aparecerán más días a medida que uses la app." else {
             val best = known.maxByOrNull { it.second }!!
-            "Se cumplió la meta del día ${known.count { it.second + 1e-9 >= goal }} de ${known.size} días.\nEl mejor: ${dayLabel(best.first).lowercase()}, con ${Math.round(best.second)} %."
+            "Se cumplió la meta del día ${known.count { it.second + 1e-9 >= goal }} de ${known.size} días.\nEl mejor: ${dayLabel(best.first).lowercase()}, con ${Math.round(best.second)}\u00A0%."
         }
 
         formBtn.text = longDay(formDate)
@@ -365,7 +365,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val sums = (1..12).map { TurnStore.monthSum("$yearSel-%02d".format(it)) }
         val mg = MonthGoal.get(a)
         yearChart.setData(names, sums.map { (it.pct ?: 0.0).toFloat() }, sums.map { levelFill(it.pct) },
-            sums.map { s -> s.pct?.let { "${Math.round(it)}" } ?: "" }, ref = mg.toFloat(), refLabel = "Meta $mg", refColor = Col.INK, minMax = 100f)
+            sums.map { s -> s.pct?.let { "${Math.round(it)}" } ?: "" }, ref = mg.toFloat(), refLabel = "Meta $mg", refColor = Col.INK, minMax = 100f, inside = true)
         yearTable.removeAllViews()
         yearTable.addView(tableRow(listOf("Mes", "Turnos", "A tiempo", "Nivel"), 1))
         sums.forEachIndexed { k, s ->

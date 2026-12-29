@@ -63,7 +63,7 @@ object Col {
 
     // Estados: versión para texto (contraste alto) y versión para rellenos.
     private val okL = c("#17723F"); private val okD = c("#58D394")
-    private val warnL = c("#8F5A00"); private val warnD = c("#FFC74A")
+    private val warnL = c("#9A5F00"); private val warnD = c("#FFC74A")
     private val badL = c("#BE1D12"); private val badD = c("#FF8A7E")
     val OK get() = pick(okL, okD)
     val WARN get() = pick(warnL, warnD)
@@ -93,7 +93,7 @@ const val BOLD = 3
 private val esCO = Locale("es", "CO")
 private val fmt = SimpleDateFormat("h:mm", esCO)
 private val fmtA = SimpleDateFormat("a", Locale.US)
-fun hm(t: Long): String = fmt.format(Date(t)) + if (fmtA.format(Date(t)).startsWith("A", true)) " a. m." else " p. m."
+fun hm(t: Long): String = fmt.format(Date(t)) + if (fmtA.format(Date(t)).startsWith("A", true)) "\u00A0a.\u00A0m." else "\u00A0p.\u00A0m."
 
 private val clockFmt = SimpleDateFormat("h:mm:ss", esCO)
 fun clock(t: Long): String = clockFmt.format(Date(t))
@@ -138,7 +138,7 @@ fun levelFill(pct: Double?): Int = when {
     else -> Col.BAD_FILL
 }
 
-fun pctText(pct: Double?): String = if (pct == null) "– %" else String.format(esCO, "%.2f %%", pct)
+fun pctText(pct: Double?): String = if (pct == null) "– %" else String.format(esCO, "%.2f\u00A0%%", pct)
 
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 /** Ancho de la pantalla en dp. */
@@ -234,8 +234,8 @@ fun Context.btn(text: CharSequence, bg: Int, fg: Int, size: Float = 16f, onClick
 /** Botón principal, secundario y opción que se prende o apaga. */
 fun Context.mainBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.INK, Col.ON_INK, onClick = onClick)
 fun Context.softBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.FIELD, Col.INK, onClick = onClick)
-fun Context.chip(text: CharSequence, on: Boolean, onClick: () -> Unit) =
-    btn(text, if (on) Col.INK else Col.FIELD, if (on) Col.ON_INK else Col.INK, 15f, onClick).apply {
+fun Context.chip(text: CharSequence, on: Boolean, base: Int = Col.FIELD, onClick: () -> Unit) =
+    btn(text, if (on) Col.INK else base, if (on) Col.ON_INK else Col.INK, 15f, onClick).apply {
         setPadding(dp(16), 0, dp(16), 0)
         isSelected = on
     }
@@ -254,13 +254,13 @@ fun pressFeedback(v: View, depth: Float = 0.96f) {
 }
 
 /** Selector de una sola opción (Auto · Claro · Oscuro, metas, pestañas). */
-class Segment(ctx: Context, private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
+class Segment(ctx: Context, base: Int = Col.FIELD, private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
     private var options: List<String> = emptyList()
     private var sel = -1
     var size = 15f
     init {
         orientation = HORIZONTAL
-        background = rounded(Col.FIELD, ctx.dp(14).toFloat())
+        background = rounded(base, ctx.dp(14).toFloat())
         setPadding(ctx.dp(4), ctx.dp(4), ctx.dp(4), ctx.dp(4))
     }
     fun set(opts: List<String>, selected: Int) {
@@ -297,7 +297,7 @@ class Segment(ctx: Context, private val onPick: (Int) -> Unit) : LinearLayout(ct
 }
 
 /** Fila de opciones que se puede correr de lado. */
-class ChipRow(ctx: Context) : HorizontalScrollView(ctx) {
+class ChipRow(ctx: Context, private val base: Int = Col.FIELD) : HorizontalScrollView(ctx) {
     private val box = ctx.row()
     private var key: Any? = null
     init { isHorizontalScrollBarEnabled = false; addView(box); clipToPadding = false }
@@ -306,7 +306,7 @@ class ChipRow(ctx: Context) : HorizontalScrollView(ctx) {
         key = items
         box.removeAllViews()
         items.forEachIndexed { i, (t, on) ->
-            box.addView(context.chip(t, on) { onPick(i) }, lp(WRAP, WRAP).apply { marginEnd = context.dp(8) })
+            box.addView(context.chip(t, on, base) { onPick(i) }, lp(WRAP, WRAP).apply { marginEnd = context.dp(8) })
         }
     }
 }
@@ -357,7 +357,7 @@ fun estimateLines(e: Estimate): Pair<String, String> {
     }
     val detail = buildString {
         append(when (e.ahead) { 0 -> "Nadie adelante"; 1 -> "1 turno adelante"; else -> "${e.ahead} turnos adelante" })
-        e.intervalMin?.let { append(" · se llama uno cada ${String.format(esCO, "%.1f", it)} min") }
+        e.intervalMin?.let { append(" · cada puesto en la fila toma ${String.format(esCO, "%.1f", it)} min") }
         e.recentAvgMin?.let { append(" · espera reciente ${it} min") }
     }
     return Pair(exact, detail)

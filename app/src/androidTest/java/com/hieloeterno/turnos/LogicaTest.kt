@@ -61,7 +61,7 @@ class LogicaTest {
         val lv = S.levelOf(listOf(turn("T", 1, 15.0), turn("T", 2, 15.02), turn("T", 3, 5.0), turn("T", 4, 9.0)), 0, 0)
         assertEquals(4, lv.total); assertEquals(3, lv.ok); assertEquals(1, lv.over15); assertEquals(75.0, lv.pct!!, 1e-9)
         // Reporte real del 3 de noviembre: 174 de 293
-        assertEquals("59,39 %", pctText(S.levelOf(emptyList(), 293, 174).pct))
+        assertEquals("59,39\u00A0%", pctText(S.levelOf(emptyList(), 293, 174).pct))
         assertNull(S.levelOf(emptyList(), 0, 0).pct)
     }
 
@@ -82,7 +82,7 @@ class LogicaTest {
             assertTrue((ok + n) * 100.0 / (tot + n) + 1e-9 >= g)
             assertFalse((ok + n - 1) * 100.0 / (tot + n - 1) + 1e-9 >= g)
         }
-        assertEquals("Cumples el 90 % y aguantas 5 vencidos más.", Goal.text(Level(100, 95, null, 0, 0, 0, 0), 90))
+        assertEquals("Cumples el 90\u00A0% y aguantas 5 vencidos más.", Goal.text(Level(100, 95, null, 0, 0, 0, 0), 90))
     }
 
     @Test fun mesConDatosOficiales() = ui {
@@ -102,7 +102,18 @@ class LogicaTest {
 
     @Test fun calculadora() = ui {
         val e0 = S.estimate("T"); assertEquals(0, e0.ahead); assertFalse(e0.enoughData)
-        repeat(3) { S.generate("T") }
-        val e = S.estimate("T"); assertEquals(3, e.ahead); assertTrue(e.tellLow < e.tellHigh)
+        // Caja que atiende uno cada 4 min con 3 en fila: el cuarto espera unos 16 min
+        val now = S.now()
+        for (i in 0 until 12) {
+            val call = now - (12 - i) * 4 * M
+            S.turns.add(Turn("e$i", "T", i + 1, call - 16 * M, if (i < 12) call else null))
+        }
+        for (i in 0 until 3) S.turns.add(Turn("p$i", "T", 20 + i, now - (12 - 4 * i) * M, null))
+        val e = S.estimate("T")
+        assertEquals(3, e.ahead); assertTrue("exacto ${e.exactMin}", e.exactMin!! in 14..19); assertTrue(e.tellLow in 15..20 && e.tellHigh > e.tellLow)
+        // Poca gente: nadie en fila y esperas de 2 min → 5 a 10, no 30
+        S.resetDay()
+        for (i in 0 until 5) S.turns.add(Turn("z$i", "Q", i + 1, now - (80 - i * 15) * M, now - (78 - i * 15) * M))
+        assertEquals(5, S.estimate("Q").tellLow)
     }
 }

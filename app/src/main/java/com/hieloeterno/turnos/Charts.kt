@@ -70,7 +70,9 @@ class BarChart(ctx: Context) : View(ctx) {
     private var ref: Float? = null
     private var refLabel = ""
     private var maxV = 1f
-    var heightDp = 220
+    var heightDp = 200
+    /** El número va dentro de la barra (gráficas de %), para no chocar con la raya de la meta. */
+    private var inside = false
     var onPick: ((Int) -> Unit)? = null
     var selected = -1
 
@@ -92,14 +94,15 @@ class BarChart(ctx: Context) : View(ctx) {
 
     fun setData(
         labels: List<String>, values: List<Float>, colors: List<Int>, texts: List<String>,
-        ref: Float? = null, refLabel: String = "", refColor: Int = Col.BAD, minMax: Float = 1f
+        ref: Float? = null, refLabel: String = "", refColor: Int = Col.BAD, minMax: Float = 1f, inside: Boolean = false
     ) {
+        this.inside = inside
         // Solo vuelve a crecer si cambiaron los datos (no al tocar una barra).
         val changed = this.labels != labels || this.values != values
         this.labels = labels; this.values = values; this.colors = colors; this.texts = texts
         this.ref = ref; this.refLabel = refLabel
         refP.color = refColor; refT.color = refColor
-        maxV = maxOf(minMax, values.maxOrNull() ?: 0f, ref ?: 0f) * 1.15f
+        maxV = maxOf(minMax, values.maxOrNull() ?: 0f, ref ?: 0f) * (if (inside) 1f else 1.06f)
         requestLayout(); invalidate()
         if (changed) grow.restart()
     }
@@ -119,42 +122,43 @@ class BarChart(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         if (labels.isEmpty()) return
         val left = 6 * d; val right = width - 6 * d
-        val top = 22 * d
+        val top = (if (refLabel.isNotEmpty()) 30 else 22) * d
         val twoLine = labels.any { it.contains('\n') }
         val bottom = height - (if (twoLine) 34 else 20) * d
         val slot = (right - left) / labels.size
         val g = grow.progress
         val y = { v: Float -> bottom - (bottom - top) * (v / maxV) * g }
-        for (i in 1..3) c.drawLine(left, bottom - (bottom - top) * i / 3, right, bottom - (bottom - top) * i / 3, grid)
+        for (i in 1..2) c.drawLine(left, bottom - (bottom - top) * i / 3, right, bottom - (bottom - top) * i / 3, grid)
         c.drawLine(left, bottom, right, bottom, grid)
-        val every = if (slot < 26 * d) 2 else 1
-        num.textSize = (if (slot < 30 * d) 11 else 13) * d
+        val every = if (slot < 21 * d) 2 else 1
+        num.textSize = (if (slot < 30 * d) 12 else 14) * d
         for (i in labels.indices) {
-            val x0 = left + slot * i + slot * 0.14f
-            val x1 = left + slot * (i + 1) - slot * 0.14f
+            val x0 = left + slot * i + slot * 0.13f
+            val x1 = left + slot * (i + 1) - slot * 0.13f
             val v = values.getOrElse(i) { 0f }
             bar.color = colors.getOrElse(i) { Col.BAD }
             bar.alpha = if (selected < 0 || selected == i) 255 else 90
-            if (v > 0f) {
-                val yt = y(v)
-                c.drawRoundRect(RectF(x0, yt, x1, bottom), 5 * d, 5 * d, bar)
-                val t = texts.getOrElse(i) { "" }
-                if (t.isNotEmpty() && (i % every == 0 || slot >= 22 * d)) {
-                    num.alpha = (255 * g * g).toInt()
-                    c.drawText(t, (x0 + x1) / 2, yt - 6 * d, num)
-                    num.alpha = 255
-                }
-            }
-            if (i % every == 0) {
-                val parts = labels[i].split('\n')
-                parts.forEachIndexed { k, s -> c.drawText(s, (x0 + x1) / 2, bottom + (15 + 14 * k) * d, lab) }
-            }
+            if (v > 0f) c.drawRoundRect(RectF(x0, y(v), x1, bottom), 6 * d, 6 * d, bar)
+            if (i % every == 0) labels[i].split('\n').forEachIndexed { k, s -> c.drawText(s, (x0 + x1) / 2, bottom + (16 + 14 * k) * d, lab) }
         }
+        // La raya de referencia, con su nombre arriba para que no tape ningún número
         ref?.let { r ->
             val yr = bottom - (bottom - top) * (r / maxV)
             c.drawPath(Path().apply { moveTo(left, yr); lineTo(right, yr) }, refP)
             refT.textAlign = Paint.Align.RIGHT
-            c.drawText(refLabel, right - 2 * d, yr - 5 * d, refT)
+            c.drawText(refLabel, right, 13 * d, refT)
+            val w = refT.measureText(refLabel)
+            c.drawPath(Path().apply { moveTo(right - w - 30 * d, 8.5f * d); lineTo(right - w - 6 * d, 8.5f * d) }, refP)
+        }
+        for (i in labels.indices) {
+            val v = values.getOrElse(i) { 0f }
+            val t = texts.getOrElse(i) { "" }
+            if (v <= 0f || t.isEmpty()) continue
+            num.alpha = 255
+            num.color = if (inside) (if (colors.getOrElse(i) { 0 } == Col.WARN_FILL || Theme.dark && colors.getOrElse(i) { 0 } == Col.OK_FILL) Col.DARK_INK else android.graphics.Color.WHITE) else Col.INK
+            num.alpha = (255 * g * g).toInt()
+            // Dentro va cerca de la base: así la raya de la meta nunca lo cruza
+            c.drawText(t, left + slot * (i + 0.5f), if (inside) bottom - 9 * d else y(v) - 6 * d, num)
         }
     }
 }

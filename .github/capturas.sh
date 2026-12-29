@@ -15,6 +15,6 @@ run() { # nombre tamaño densidad oscuro clases
 }
 . .github/tamanos.sh
 adb pull /sdcard/caps caps
-adb logcat -d | grep -E "AndroidRuntime|FATAL|StrictMode" | head -80 > caps/errores.txt
+adb logcat -d | grep -E "E AndroidRuntime" | head -60 > caps/errores.txt
 cp prueba.txt caps/
 ! grep -qE "FAILURES|Process crashed|INSTRUMENTATION_FAILED" prueba.txt

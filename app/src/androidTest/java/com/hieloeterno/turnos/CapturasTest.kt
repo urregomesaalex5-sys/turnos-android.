@@ -57,17 +57,17 @@ class CapturasTest {
         up(2); shot("05-abajo")
         tap("Nivel"); shot("06-nivel"); up(2); shot("07-nivel2")
         tap("Historial"); shot("08-dia", 2500); up(); shot("09-dia2"); up(2); shot("10-dia3", 1800)
-        repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }
+        repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Mes"); shot("11-mes", 1800); up(2); shot("12-mes2")
-        repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }
+        repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Año"); shot("13-anio", 1800)
         tap("Ajustes"); shot("14-ajustes")
         tap("Turnos"); Thread.sleep(400)
-        if (dev.findObject(By.text("Ajustar")) == null) repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }
+        if (dev.findObject(By.text("Ajustar")) == null) repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Ajustar"); shot("15-letras"); dev.pressBack(); dev.pressBack()
         // La burbuja, encima de otra app
         ui { a.startForegroundService(Intent(a, BubbleService::class.java)) }
-        Thread.sleep(800); sh("am start -a android.settings.SETTINGS")
+        Thread.sleep(800); dev.pressHome()
         shot("16-burbuja", 2500)
         val b = dev.wait(Until.findObject(By.descStartsWith("Turnos: ")), 4000)
         assertNotNull("No está la burbuja", b); b.click(); shot("17-panel")

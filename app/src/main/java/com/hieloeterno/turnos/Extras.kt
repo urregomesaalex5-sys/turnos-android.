@@ -108,15 +108,15 @@ object Goal {
             val m = floor(ok / g - total + 1e-9).toInt()
             when {
                 goal == 100 -> "Vas perfecto: ningún turno puede pasar de 15 min."
-                m <= 0 -> "Vas justo: el próximo vencido te baja de $goal %."
-                m == 1 -> "Cumples el $goal % y aguantas 1 vencido más."
-                else -> "Cumples el $goal % y aguantas $m vencidos más."
+                m <= 0 -> "Vas justo: el próximo vencido te baja de $goal\u00A0%."
+                m == 1 -> "Cumples el $goal\u00A0% y aguantas 1 vencido más."
+                else -> "Cumples el $goal\u00A0% y aguantas $m vencidos más."
             }
         } else {
             if (goal >= 100) return "Hoy ya no se puede llegar a 100 %."
             // (ok + n) / (total + n) >= g  →  n >= (g·total − ok) / (1 − g)
             val n = ceil((g * total - ok) / (1 - g) - 1e-9).toInt().coerceAtLeast(1)
-            (if (n == 1) "Falta 1 turno a tiempo para llegar a $goal %." else "Faltan $n turnos seguidos a tiempo para llegar a $goal %.")
+            (if (n == 1) "Falta 1 turno a tiempo para llegar a $goal\u00A0%." else "Faltan $n turnos seguidos a tiempo para llegar a $goal\u00A0%.")
         }
     }
 }
@@ -150,11 +150,11 @@ object MonthGoal {
         val pct = m.ok * 100.0 / m.total
         val tail = if (pct + 1e-9 >= goal) {
             val k = floor(m.ok / g - m.total + 1e-9).toInt()
-            if (k <= 0) "Vas justo en la meta de $goal %: el próximo vencido te baja."
-            else "Vas por encima de $goal %: el mes aguanta hasta ${fmtN(k)} turnos vencidos."
+            if (k <= 0) "Vas justo en la meta de $goal\u00A0%: el próximo vencido te baja."
+            else "Vas por encima de $goal\u00A0%: el mes aguanta hasta ${fmtN(k)} turnos vencidos."
         } else {
             val n = ceil((g * m.total - m.ok) / (1 - g) - 1e-9).toInt().coerceAtLeast(1)
-            "Para cerrar el mes en $goal % faltan ${fmtN(n)} turnos seguidos a tiempo."
+            "Para cerrar el mes en $goal\u00A0% faltan ${fmtN(n)} turnos seguidos a tiempo."
         }
         return Pair(head, tail)
     }
@@ -221,7 +221,7 @@ object Summary {
         ctx.startActivity(Intent.createChooser(send, "Enviar resumen").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun pctShort(p: Double?) = if (p == null) "–" else "${Math.round(p)} %"
+    private fun pctShort(p: Double?) = if (p == null) "–" else "${Math.round(p)}\u00A0%"
 }
 
 fun todayData(): DayData =
