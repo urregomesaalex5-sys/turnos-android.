@@ -19,7 +19,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     // Encabezado
     private val hero = FrameLayout(a)
     private val heroIn = a.column()
-    private val pct = a.label("– %", if (a.wide) 52f else 46f, Color.WHITE, BOLD).apply { maxLines = 1 }
+    private val pct = a.label("– %", if (a.wide) 52f else if (a.tight) 36f else 46f, Color.WHITE, BOLD).apply { maxLines = 1 }
     private val goalLine = a.label("", 15f, Col.NIGHT_MUTE)
     private val bar = LevelBar(a, Color.parseColor("#303644"), Color.WHITE)
     private val sWait = Stat(a, "en espera", 24f, Col.NIGHT_MUTE)
@@ -264,7 +264,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
         val e = TurnStore.estimate(estLetter)
         estBody.visibility = if (estOpen) View.VISIBLE else View.GONE
-        estHead.text = if (estOpen) "¿Cuánto va a esperar?" else "¿Cuánto va a esperar?  ${e.tellLow} a ${e.tellHigh} min"
+        estHead.text = if (estOpen) "¿Cuánto va a esperar?" else (if (a.tight) "Espera: " else "¿Cuánto va a esperar?  ") + "${e.tellLow} a ${e.tellHigh} min"
         estArrow.setImageResource(if (estOpen) R.drawable.ic_minus else R.drawable.ic_plus)
         if (!estOpen) return
         val opts = listOf<String?>(null) + TurnStore.letters

@@ -9,7 +9,6 @@ if [ "$API" = 34 ]; then
   adb shell settings put system font_scale 1.3
   run chico 720x1280 320 off "$C -e xmas off"
   adb shell settings put system font_scale 1.0
-  run acostado 2340x1080 420 off "$C -e xmas off"
 else
   run tab-h 1920x1200 240 on "$C"
 fi

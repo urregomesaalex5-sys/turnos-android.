@@ -3,6 +3,7 @@ package com.hieloeterno.turnos
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -76,6 +77,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // En celular siempre derecha: acostado no caben las teclas. Las tablets giran libremente.
+        if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         TurnStore.init(this)
         Theme.load(this)
         shownUndo = TurnStore.undoVersion

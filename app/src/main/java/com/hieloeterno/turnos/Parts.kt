@@ -35,8 +35,7 @@ class KeyCell(ctx: Context, private val compact: Boolean) : LinearLayout(ctx) {
     private val next = ctx.label("", if (compact) 14f else 16f, Col.INK, SEMI)
     private val tell = ctx.label("", 14f, Col.MUTE, MED)
     private val load = ctx.spinner(20)
-    /** Con la letra del sistema muy grande, en la burbuja solo cabe el número. */
-    private val tight = compact && ctx.resources.configuration.fontScale > 1.15f
+    private val tight = ctx.tight || compact && ctx.resources.configuration.fontScale > 1.15f
 
     init {
         orientation = VERTICAL
@@ -67,7 +66,7 @@ class KeyCell(ctx: Context, private val compact: Boolean) : LinearLayout(ctx) {
         load.visibility = if (busy) VISIBLE else GONE
         next.put(if (busy) "Sacando…" else if (tight) "$l${TurnStore.next(l)}" else "Sigue $l${TurnStore.next(l)}")
         val e = TurnStore.estimate(l)
-        tell.put("${e.tellLow} a ${e.tellHigh} min")
+        tell.put(if (tight) "${e.tellLow}–${e.tellHigh} min" else "${e.tellLow} a ${e.tellHigh} min")
         contentDescription = "Sacar turno $l${TurnStore.next(l)}, $n en espera, ${e.tellLow} a ${e.tellHigh} minutos"
     }
 }

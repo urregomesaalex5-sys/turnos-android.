@@ -143,6 +143,8 @@ fun pctText(pct: Double?): String = if (pct == null) "– %" else String.format(
 fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 /** Ancho de la pantalla en dp. */
 val Context.widthDp: Int get() = resources.configuration.screenWidthDp
+/** Pantalla angosta o letra del sistema muy grande: los textos van en su versión corta. */
+val Context.tight: Boolean get() = widthDp / resources.configuration.fontScale < 345
 
 fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0): GradientDrawable =
     GradientDrawable().apply {
