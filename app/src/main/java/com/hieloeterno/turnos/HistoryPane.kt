@@ -18,10 +18,14 @@ import java.util.Locale
 class HistoryPane(a: MainActivity) : Pane(a) {
     companion object { private var mode = 0 }
 
-    private val page = Page(a, "Historial")
+    private val page = Page(a, "Historial", 2, R.drawable.ic_chart)
     override val view = page.view
     private val dp = { v: Int -> a.dp(v) }
 
+    private var nCard = 0
+    private val icons = listOf(R.drawable.ic_clock to "#7A3FF2", R.drawable.ic_gauge to "#E0307F", R.drawable.ic_chart to "#008C99", R.drawable.ic_star to "#D9560B",
+        R.drawable.ic_ticket to "#1673F0", R.drawable.ic_flame to "#E0263A", R.drawable.ic_calendar to "#7A3FF2", R.drawable.ic_edit to "#008C99",
+        R.drawable.ic_flag to "#E0307F", R.drawable.ic_check to "#12905A").map { it.first to Color.parseColor(it.second) }
     private var days: List<DayData> = emptyList()
     private var selected = TurnStore.day
     private var monthSel = TurnStore.day.substring(0, 7)
@@ -69,7 +73,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
     private val yearTable = a.column()
 
     init {
-        page.extra.addView(a.iconBtn(R.drawable.ic_refresh, "Actualizar", if (a.wide) Col.INK else Color.WHITE, if (a.wide) Col.FIELD else Col.NIGHT_SOFT) { load() }
+        page.extra.addView(a.iconBtn(R.drawable.ic_refresh, "Actualizar", if (a.wide) Col.INK else Color.WHITE, if (a.wide) Col.FIELD else Color.argb(50, 255, 255, 255)) { load() }
             .apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(10) })
         page.top.addView(seg, lp(if (a.wide) dp(420) else MATCH, WRAP))
         page.top.addView(picks, lp(MATCH, WRAP).top(dp(12)))
@@ -82,7 +86,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val r2 = LinearLayout(a); r2.addView(sAvg, lp(0, WRAP, 1f)); r2.addView(sLate, lp(0, WRAP, 1f))
         s.addView(r1); s.addView(r2, lp(MATCH, WRAP).top(dp(16)))
         s.addView(dayNote, lp(MATCH, WRAP).top(dp(14)))
-        s.addView(a.mainBtn("Enviar resumen a la jefe") {
+        s.addView(a.mainBtn("Enviar resumen a la jefe", Color.parseColor("#12905A")) {
             days.find { it.date == selected }?.let { dd ->
                 Summary.share(a, Summary.build(if (dd.date == TurnStore.day) todayData() else dd, Goal.get(a), isToday = dd.date == TurnStore.day,
                     official = TurnStore.resumen[dd.date]?.takeIf { it.official && dd.date != TurnStore.day }))
@@ -120,7 +124,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
 
     private fun put(g: Int, v: View, second: Boolean = false) { groups[g].add(v); page.card(v, second) }
     private fun note() = a.label("", 16f, Col.INK, SEMI).apply { setPadding(0, a.dp(12), 0, 0) }
-    private fun card(t: String, help: String, content: View, note: TextView?): View = a.cardBox(t, help).apply {
+    private fun card(t: String, help: String, content: View, note: TextView?): View = a.cardBox(t, help, icons[nCard % icons.size].first, icons[nCard++ % icons.size].second).apply {
         addView(content, lp(MATCH, WRAP).top(dp(14)))
         if (note != null) addView(note)
     }
@@ -219,7 +223,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val counts = hours.map { h -> dd.turns.count { hourOf(it.created) == h } }
         val peak = counts.maxOrNull() ?: 0
         arrivals.setData(hours.map { hourShort(it) }, counts.map { it.toFloat() },
-            counts.mapIndexed { i, n -> if (peak > 0 && n == peak && i == counts.indexOf(peak)) Col.INK else if (Theme.dark) Color.parseColor("#4A5160") else Color.parseColor("#B9BFCB") },
+            counts.mapIndexed { i, n -> if (peak > 0 && n == peak && i == counts.indexOf(peak)) Col.ACC else Col.ACC_SOFT },
             counts.map { if (it > 0) "$it" else "" })
         if (peak == 0) { arrivalsNote.text = "Sin turnos este día."; return }
         val busy = hours[counts.indexOf(peak)]

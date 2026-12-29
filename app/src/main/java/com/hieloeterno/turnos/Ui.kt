@@ -30,8 +30,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Colores. Regla de la app: verde, amarillo y rojo SOLO hablan del tiempo de espera
- * y del nivel de servicio. Todo lo demás es neutro, para que lo urgente salte a la vista.
+ * Colores. Verde, amarillo y rojo hablan del tiempo de espera; las letras y pestañas tienen
+ * los suyos en [Paleta], y lo que se puede tocar va en morado ([Col.ACC]).
  */
 object Col {
     private fun c(s: String) = Color.parseColor(s)
@@ -45,13 +45,17 @@ object Col {
     val NIGHT_SOFT = c("#262B36")
     val NIGHT_MUTE = c("#A9B0BE")
 
-    private val bgL = c("#EFF0F3"); private val bgD = c("#0D0F13")
-    private val cardD = c("#191C23")
-    private val fieldL = c("#E9EBEF"); private val fieldD = c("#262A33")
-    private val lineL = c("#DDE0E6"); private val lineD = c("#2D323D")
-    private val inkL = c("#15171C"); private val inkD = c("#F1F2F5")
-    private val muteL = c("#5B6170"); private val muteD = c("#A0A7B5")
+    private val bgL = c("#F4EEFF"); private val bgD = c("#130C20")
+    private val cardD = c("#211833")
+    private val fieldL = c("#ECE4FB"); private val fieldD = c("#33284E")
+    private val lineL = c("#E0D6F2"); private val lineD = c("#3E325C")
+    private val inkL = c("#21163A"); private val inkD = c("#F6F1FF")
+    private val muteL = c("#665C80"); private val muteD = c("#B3A8CC")
 
+    /** Morado de los botones y de lo que está escogido. */
+    val ACC = c("#7A3FF2")
+    val ACC_TEXT get() = pick(ACC, c("#C4A6FF"))
+    val ACC_SOFT get() = pick(c("#C9B4FA"), c("#54417F"))
     val BG get() = pick(bgL, bgD)
     val CARD get() = pick(Color.WHITE, cardD)
     val FIELD get() = pick(fieldL, fieldD)
@@ -175,10 +179,21 @@ fun Context.row(): LinearLayout = LinearLayout(this).apply {
 }
 
 /** Tarjeta con título. */
-fun Context.cardBox(title: String, help: String? = null): LinearLayout = column(18).apply {
-    soft()
-    addView(label(title, 18f, Col.INK, SEMI))
+fun Context.cardBox(title: String, help: String? = null, ic: Int = 0, color: Int = Col.ACC): LinearLayout = column(18).apply {
+    soft(24)
+    val t = label(title, 19f, Col.INK, BOLD)
+    if (ic == 0) addView(t) else addView(row().apply {
+        addView(badge(ic, color))
+        addView(t, lp(0, WRAP, 1f).apply { marginStart = dp(12) })
+    })
     if (help != null) addView(label(help, 14f, Col.MUTE).apply { setPadding(0, dp(3), 0, 0) })
+}
+
+/** Ícono blanco sobre un cuadrito de color. */
+fun Context.badge(ic: Int, color: Int, size: Int = 38): View = FrameLayout(this).apply {
+    background = gradient(intArrayOf(mix(color, Color.WHITE, 0.22f), color)).apply { cornerRadius = dp(size * 3 / 10).toFloat() }
+    addView(icon(ic, Color.WHITE, size * 6 / 10), flp(dp(size * 6 / 10), dp(size * 6 / 10), Gravity.CENTER))
+    layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
 }
 
 fun Context.label(text: CharSequence, size: Float, color: Int = Col.INK, weight: Int = REG): TextView =
@@ -234,10 +249,14 @@ fun Context.btn(text: CharSequence, bg: Int, fg: Int, size: Float = 16f, onClick
     }
 
 /** Botón principal, secundario y opción que se prende o apaga. */
-fun Context.mainBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.INK, Col.ON_INK, onClick = onClick)
+fun Context.mainBtn(text: CharSequence, color: Int = Col.ACC, onClick: () -> Unit) = btn(text, color, Color.WHITE, 17f, onClick).apply {
+    background = chunky(color, 16)
+    minHeight = dp(54); minimumHeight = dp(54)
+    setPadding(dp(18), 0, dp(18), dp(4))
+}
 fun Context.softBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.FIELD, Col.INK, onClick = onClick)
 fun Context.chip(text: CharSequence, on: Boolean, base: Int = Col.FIELD, onClick: () -> Unit) =
-    btn(text, if (on) Col.INK else base, if (on) Col.ON_INK else Col.INK, 15f, onClick).apply {
+    btn(text, if (on) Col.ACC else base, if (on) Color.WHITE else Col.INK, 15f, onClick).apply {
         setPadding(dp(16), 0, dp(16), 0)
         isSelected = on
     }
@@ -280,7 +299,7 @@ class Segment(ctx: Context, base: Int = Col.FIELD, private val onPick: (Int) -> 
                     setOnClickListener { it.tap(); onPick(i) }
                 }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
             }
-            sel = -1
+            sel = -2
         }
         opts.forEachIndexed { i, s ->
             val tv = getChildAt(i) as TextView
@@ -289,8 +308,9 @@ class Segment(ctx: Context, base: Int = Col.FIELD, private val onPick: (Int) -> 
                 val on = i == selected
                 tv.isSelected = on
                 tv.typeface = Type.get(context, if (on) SEMI else MED)
-                tv.setTextColor(if (on) Col.ON_INK else Col.INK)
-                tv.background = context.touch(if (on) Col.INK else Color.TRANSPARENT, 11)
+                tv.setTextColor(if (on) Color.WHITE else Col.INK)
+                if (on && sel >= 0) tv.pop(1.08f)
+                tv.background = context.touch(if (on) Col.ACC else Color.TRANSPARENT, 11)
             }
         }
         options = opts

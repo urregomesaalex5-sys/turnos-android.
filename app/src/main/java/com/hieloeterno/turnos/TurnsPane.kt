@@ -1,7 +1,6 @@
 package com.hieloeterno.turnos
 
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -13,6 +12,16 @@ import android.widget.TextView
 
 /** Lo de todo el día: sacar turnos, ver quién espera y llamar. */
 class TurnsPane(a: MainActivity) : Pane(a) {
+    companion object {
+        /** Qué cara pone Turnito según cómo va el día. */
+        fun caraDe(lv: Level, goal: Int): Turnito.Cara = when {
+            TurnStore.lateCount() > 0 -> Turnito.Cara.NERVIOS
+            TurnStore.waiting.isEmpty() -> Turnito.Cara.DORMIDO
+            lv.pct != null && lv.pct + 1e-9 >= goal -> Turnito.Cara.FELIZ
+            else -> Turnito.Cara.TRANQUI
+        }
+    }
+
     private val dp = { v: Int -> a.dp(v) }
     private val xmas = Theme.xmas
 
@@ -20,16 +29,18 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     private val hero = FrameLayout(a)
     private val heroIn = a.column()
     private val pct = a.label("– %", if (a.wide) 52f else if (a.tight) 36f else 46f, Color.WHITE, BOLD).apply { maxLines = 1 }
-    private val goalLine = a.label("", 15f, Col.NIGHT_MUTE)
-    private val bar = LevelBar(a, Color.parseColor("#303644"), Color.WHITE)
-    private val sWait = Stat(a, "en espera", 24f, Col.NIGHT_MUTE)
-    private val sLate = Stat(a, "vencidos", 24f, Col.NIGHT_MUTE)
-    private val sAvg = Stat(a, "promedio", 24f, Col.NIGHT_MUTE)
-    private val sync = a.label("", 13f, Col.NIGHT_MUTE, MED)
+    private val soft = Color.argb(225, 255, 255, 255)
+    private val goalLine = a.label("", 15f, Color.WHITE, MED)
+    private val bar = LevelBar(a, Color.argb(80, 0, 0, 0), Color.WHITE)
+    private val mascot = Turnito(a)
+    private var fraseHasta = 0L
+    private val pills = a.row()
+    private val pWait = pill(); private val pLate = pill(); private val pStreak = pill()
+    private val sync = a.label("", 14f, soft, SEMI)
     // Barra delgada que queda al bajar (celular)
     private val slim = a.row()
     private val slimPct = a.label("– %", 22f, Color.WHITE, BOLD)
-    private val slimInfo = a.label("", 15f, Col.NIGHT_MUTE, MED)
+    private val slimInfo = a.label("", 15f, soft, MED)
 
     private val keys = KeyGrid(a, 3, false, { a.generate(it) }, { lettersDialog() })
     private val callBar = CallBar(a, false) { a.callNext() }
@@ -40,15 +51,15 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     private val estHead = a.label("", 16f, Col.INK, SEMI)
     private val estBody = a.column()
     private val estChips = ChipRow(a)
-    private val estTell = a.label("", 34f, Col.INK, BOLD)
+    private val estTell = a.label("", 34f, Col.ACC_TEXT, BOLD)
     private val estExact = a.label("", 16f, Col.INK, SEMI)
     private val estDetail = a.label("", 14f, Col.MUTE)
     private val estArrow = a.icon(R.drawable.ic_plus, Col.MUTE, 22)
 
-    private val waitTitle = a.label("En espera", 20f, Col.INK, SEMI)
+    private val waitTitle = a.label("En espera", 22f, Col.INK, BOLD)
     private val waitBox = a.column()
     private val waitEmpty = a.emptyBox("Nadie en espera. Toca una letra para sacar un turno.")
-    private val calledTitle = a.label("Llamados", 20f, Col.INK, SEMI)
+    private val calledTitle = a.label("Llamados", 22f, Col.INK, BOLD)
     private val calledBox = a.column()
     private val calledEmpty = a.emptyBox("Aquí quedan los turnos que vas llamando.")
     private var calledMax = 6
@@ -65,40 +76,53 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     private lateinit var scroll: ScrollView
     override val view: View = if (a.wide) buildWide() else buildPhone()
 
+    private fun pill() = a.label("", 15f, Color.WHITE, SEMI).apply {
+        setPadding(a.dp(11), a.dp(6), a.dp(11), a.dp(7)); maxLines = 1
+        background = rounded(Color.argb(55, 0, 0, 0), a.dp(14).toFloat())
+    }
+    fun keyOf(l: String): View? = keys.cell(l)
+    val queueAnchor: View get() = waitTitle
+    val bigCall: View get() = callBar
+    fun cheer() = mascot.brinca()
+
     // ---------------- Armado ----------------
 
     private fun buildHero(): View {
-        hero.background = GradientDrawable().apply {
-            setColor(Col.NIGHT)
+        hero.background = gradient(Paleta.header(0)).apply {
             val r = dp(26).toFloat()
             cornerRadii = if (a.wide) FloatArray(8) { r } else floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
         }
         hero.clipToOutline = true
+        hero.addView(Bolitas(a), flp(MATCH, MATCH))
         if (xmas) hero.addView(SnowView(a), flp(MATCH, MATCH))
 
+        // Arriba: el %, Turnito y los botones redondos
         val top = a.row()
-        val names = a.column()
-        names.addView(a.label("Nivel de servicio", 16f, Color.WHITE, SEMI))
-        names.addView(sync, lp(WRAP, WRAP).top(dp(3)))
-        top.addView(names, lp(0, WRAP, 1f))
+        val left = a.column()
+        left.addView(sync)
+        left.addView(pct, lp(WRAP, WRAP).top(dp(4)))
+        top.addView(left, lp(0, WRAP, 1f))
+        val m = dp(if (a.wide) 112 else if (a.tight) 72 else 92)
+        top.addView(mascot, lp(m, m))
+        mascot.setOnClickListener {
+            it.tap(); mascot.brinca()
+            fraseHasta = System.currentTimeMillis() + 5_000
+            goalLine.text = Frases.otra()
+            a.fiesta.burst(mascot, Color.parseColor("#FFC93C"), 14)
+        }
         if (!a.wide) {
-            top.addView(a.iconBtn(R.drawable.ic_bubble, "Burbuja flotante", Color.WHITE, Col.NIGHT_SOFT) { a.toggleBubble() })
-            top.addView(a.iconBtn(if (Theme.dark) R.drawable.ic_sun else R.drawable.ic_moon, "Cambiar claro u oscuro", Color.WHITE, Col.NIGHT_SOFT) { a.flipDark() }
-                .apply { (layoutParams as LinearLayout.LayoutParams).marginStart = dp(8) })
+            val bs = a.column()
+            val glass = Color.argb(50, 255, 255, 255)
+            bs.addView(a.iconBtn(R.drawable.ic_bubble, "Burbuja flotante", Color.WHITE, glass) { a.toggleBubble() })
+            bs.addView(a.iconBtn(if (Theme.dark) R.drawable.ic_sun else R.drawable.ic_moon, "Cambiar claro u oscuro", Color.WHITE, glass) { a.flipDark() }
+                .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(6) })
+            top.addView(bs, lp(WRAP, WRAP).apply { marginStart = dp(8) })
         }
         heroIn.addView(top)
-        // En celular los datos van al lado del %, para que las teclas quepan sin bajar
-        val st = LinearLayout(a)
-        val pr = a.row()
-        pr.addView(pct, lp(0, WRAP, 1f))
-        if (!a.wide) {
-            pr.addView(sWait)
-            pr.addView(sLate, lp(WRAP, WRAP).apply { marginStart = dp(18) })
-        } else for (s in listOf(sWait, sLate, sAvg)) st.addView(s, lp(0, WRAP, 1f))
-        heroIn.addView(pr, lp(MATCH, WRAP).top(dp(8)))
-        heroIn.addView(bar, lp(MATCH, WRAP).top(dp(10)))
-        heroIn.addView(goalLine, lp(MATCH, WRAP).top(dp(8)))
-        if (a.wide) heroIn.addView(st, lp(MATCH, WRAP).top(dp(16)))
+        heroIn.addView(bar, lp(MATCH, WRAP).top(dp(6)))
+        heroIn.addView(goalLine, lp(MATCH, WRAP).top(dp(7)))
+        for (v in listOf(pWait, pLate, pStreak)) pills.addView(v, lp(WRAP, WRAP).apply { marginEnd = dp(7) })
+        heroIn.addView(pills, lp(MATCH, WRAP).top(dp(10)))
         heroIn.setPadding(dp(20), dp(16), dp(20), dp(if (xmas) 34 else 20))
         heroIn.setOnClickListener { a.select(1) }
         hero.addView(heroIn, flp(MATCH, WRAP))
@@ -113,8 +137,8 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     }
 
     private fun keysSection(): View = a.column().apply {
-        addView(section(a.label("Sacar turno", 20f, Col.INK, SEMI),
-            a.btn("Ajustar", Color.TRANSPARENT, Col.MUTE, 15f) { lettersDialog() }.apply { setPadding(dp(12), 0, dp(4), 0) }))
+        addView(section(a.label("Sacar turno", 22f, Col.INK, BOLD),
+            a.btn("Ajustar", Col.FIELD, Col.ACC_TEXT, 15f) { lettersDialog() }.apply { setPadding(dp(16), 0, dp(16), 0); minHeight = dp(40); minimumHeight = dp(40) }))
         addView(keys, lp(MATCH, WRAP).top(dp(4)))
     }
 
@@ -169,7 +193,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         root.addView(scroll, flp(MATCH, MATCH))
 
         // El encabezado grande se va encogiendo hasta esta barra delgada
-        slim.setBackgroundColor(Col.NIGHT)
+        slim.background = gradient(Paleta.header(0))
         slim.addView(slimPct)
         slim.addView(slimInfo, lp(0, WRAP, 1f).apply { marginStart = dp(14) })
         slim.visibility = View.INVISIBLE
@@ -227,22 +251,32 @@ class TurnsPane(a: MainActivity) : Pane(a) {
 
         pct.countPct(lv.pct)
         slimPct.countPct(lv.pct)
-        val fill = when { lv.pct == null -> Col.NIGHT_SOFT; lv.pct >= 90 -> Color.parseColor("#3DC47F"); lv.pct >= 60 -> Color.parseColor("#FFC23D"); else -> Color.parseColor("#FF6B5C") }
+        val fill = when { lv.pct == null -> soft; lv.pct >= 90 -> Color.parseColor("#6BF0A8"); lv.pct >= 60 -> Color.parseColor("#FFDD55"); else -> Color.WHITE }
         bar.set(lv.pct, goal, fill)
-        goalLine.text = Goal.text(lv, goal)
-        sWait.set("${waiting.size}", Color.WHITE)
-        sLate.set("$late", if (late > 0) Color.parseColor("#FF8A7E") else Color.WHITE, if (late == 1) "vencido" else "vencidos")
-        sAvg.set(TurnStore.avgWaitMs()?.let { dur(it) } ?: "–", Color.WHITE)
+        if (System.currentTimeMillis() > fraseHasta) goalLine.text = Goal.text(lv, goal)
+        mascot.cara = caraDe(lv, goal)
+        pWait.text = "${waiting.size} en espera"
+        pLate.visibility = if (late > 0) View.VISIBLE else View.GONE
+        if (late > 0) {
+            pLate.text = "$late ${if (late == 1) "vencido" else "vencidos"}"
+            pLate.setTextColor(Color.parseColor("#C4122F"))
+            pLate.background = rounded(Color.WHITE, dp(14).toFloat())
+        }
+        val racha = Racha.hoy()
+        pStreak.visibility = if (racha >= 3) View.VISIBLE else View.GONE
+        if (racha != lastStreak) { if (racha > lastStreak && lastStreak >= 0) pStreak.pop(1.3f); lastStreak = racha }
+        pStreak.text = "Racha de $racha"
+        pStreak.setTextColor(Col.DARK_INK)
+        pStreak.background = rounded(Color.parseColor("#FFD23F"), dp(14).toFloat())
         slimInfo.text = "${waiting.size} en espera" + if (late > 0) " · $late ${if (late == 1) "vencido" else "vencidos"}" else ""
         when {
-            TurnStore.office == null -> sync.text = if (xmas) "Felices fiestas" else "Solo en este equipo"
-            TurnStore.online -> sync.text = "Tablets sincronizadas"
+            TurnStore.office == null -> sync.text = greeting()
+            TurnStore.online -> sync.text = greeting() + " · sincronizado"
             else -> sync.text = "Sin internet: guardando aquí"
         }
         sync.setTextColor(when {
-            TurnStore.office == null -> if (xmas) Theme.GOLD else Col.NIGHT_MUTE
-            TurnStore.online -> Color.parseColor("#58D394")
-            else -> Color.parseColor("#FFC74A")
+            TurnStore.office == null || TurnStore.online -> Color.WHITE
+            else -> Color.parseColor("#FFE066")
         })
 
         keys.render()
@@ -258,6 +292,19 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         called.set(cl.take(calledMax))
         moreBtn.visibility = if (cl.size > 6) View.VISIBLE else View.GONE
         moreBtn.text = if (calledMax > 6) "Ver menos" else "Ver más"
+    }
+
+    private var lastStreak = -1
+    private fun greeting(): String {
+        val c = java.util.Calendar.getInstance()
+        val m = c.get(java.util.Calendar.MONTH); val d = c.get(java.util.Calendar.DAY_OF_MONTH)
+        return when {
+            m == 11 && d == 31 || m == 0 && d <= 2 -> "¡Feliz año nuevo!"
+            xmas -> "¡Felices fiestas!"
+            c.get(java.util.Calendar.HOUR_OF_DAY) < 12 -> "¡Buenos días!"
+            c.get(java.util.Calendar.HOUR_OF_DAY) < 18 -> "¡Buenas tardes!"
+            else -> "¡Buenas noches!"
+        }
     }
 
     private fun renderEstimate() {
@@ -277,7 +324,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
 
     /** Un turno ya llamado. Al tocarlo se puede devolver o quitar. */
     private inner class CalledRow(private val id: String) : LinearLayout(a) {
-        private val code = a.label("", 19f, Col.INK, SEMI)
+        private val code = a.label("", 19f, Col.INK, BOLD)
         private val info = a.label("", 15f, Col.MUTE)
         private val w = a.label("", 16f, Col.OK, SEMI)
         init {
@@ -296,7 +343,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         fun bind(t: Turn) {
             val c = t.called ?: return
             val ms = c - t.created
-            code.text = t.code
+            code.text = t.code; code.setTextColor(Paleta.text(t.letter))
             info.text = hm(c)
             w.text = "esperó ${dur(ms)}"
             w.setTextColor(waitColor(ms))
@@ -327,7 +374,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
             val last = TurnStore.seq[l] ?: 0
             before[l] = last
             val r = a.row()
-            r.addView(a.label(l, 24f, Col.INK, BOLD), lp(dp(52), WRAP))
+            r.addView(a.label(l, 26f, Paleta.text(l), BOLD), lp(dp(52), WRAP))
             val f = a.field("0").apply { setText("$last"); gravity = Gravity.CENTER; setSelectAllOnFocus(true) }
             val step = { d: Int -> f.setText("${((f.text.toString().toIntOrNull() ?: 0) + d).coerceAtLeast(0)}") }
             r.addView(a.iconBtn(R.drawable.ic_minus, "Uno menos", Col.INK, Col.FIELD) { step(-1) })

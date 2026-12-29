@@ -78,7 +78,7 @@ object Theme {
 
 /** Nieve que cae despacio (va encima del encabezado rojo; no recibe toques). */
 class SnowView(ctx: Context) : View(ctx) {
-    private val n = 26
+    private val n = 32
     private val x = FloatArray(n); private val y = FloatArray(n)
     private val r = FloatArray(n); private val sp = FloatArray(n); private val ph = FloatArray(n)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
@@ -107,7 +107,7 @@ class SnowView(ctx: Context) : View(ctx) {
                 y[i] += sp[i] * dt
                 if (y[i] > height + r[i]) { y[i] = -r[i]; x[i] = Random.nextFloat() * width }
             }
-            p.alpha = (40 + 75 * (r[i] / (3.8f * d))).toInt().coerceAtMost(120)
+            p.alpha = (70 + 110 * (r[i] / (3.8f * d))).toInt().coerceAtMost(190)
             c.drawCircle(x[i] + sin(t * 0.8f + ph[i]) * 6 * d, y[i], r[i], p)
         }
         if (animate && isShown) postInvalidateDelayed(40)
@@ -124,7 +124,7 @@ class SnowView(ctx: Context) : View(ctx) {
 class Garland(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val wire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#56705E"); style = Paint.Style.STROKE; strokeWidth = 2f * d
+        color = Color.parseColor("#2E6B45"); style = Paint.Style.STROKE; strokeWidth = 2f * d
     }
     private val bulb = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -198,7 +198,17 @@ class BubbleView(ctx: Context) : View(ctx) {
     private val fur = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val furEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D5D8DE"); style = Paint.Style.STROKE; strokeWidth = 1f * d }
 
+    private var jump = 0L
+    /** Se aplasta y rebota cuando pasa algo. */
+    fun salta() { jump = android.os.SystemClock.uptimeMillis(); invalidate() }
+
     override fun onDraw(c: Canvas) {
+        val j = (android.os.SystemClock.uptimeMillis() - jump) / 450f
+        if (j < 1f && Theme.animationsOn(context)) {
+            val k = 1f - 0.16f * kotlin.math.abs(sin(j * 2 * Math.PI).toFloat()) * (1 - j)
+            c.scale(k, k, width / 2f, height * 0.65f)
+            postInvalidateOnAnimation()
+        }
         val xmas = Theme.xmas
         val outer = 31 * d
         val r = 25 * d

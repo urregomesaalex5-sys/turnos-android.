@@ -29,25 +29,28 @@ private fun TextView.put(s: CharSequence) { if (text.toString() != s.toString())
 // ======================= Teclas para sacar turno =======================
 
 /** Una tecla: letra grande, el turno que sigue y cuánto decirle al cliente. */
-class KeyCell(ctx: Context, private val compact: Boolean) : LinearLayout(ctx) {
-    private val letter = ctx.label("", if (compact) 30f else 36f, Col.INK, BOLD)
-    private val badge = ctx.label("", 14f, Col.INK, SEMI)
-    private val next = ctx.label("", if (compact) 14f else 16f, Col.INK, SEMI)
-    private val tell = ctx.label("", 14f, Col.MUTE, MED)
-    private val load = ctx.spinner(20)
+class KeyCell(ctx: Context, private val compact: Boolean, l: String) : LinearLayout(ctx) {
+    private val color = Paleta.of(l)
+    private val letter = ctx.label("", if (compact) 30f else 38f, Color.WHITE, BOLD)
+    private val badge = ctx.label("", 15f, color, BOLD)
+    private val next = ctx.label("", if (compact) 14f else 16f, Color.WHITE, SEMI)
+    private val tell = ctx.label("", 14f, Color.argb(235, 255, 255, 255), MED)
+    private val load = ctx.spinner(20, Color.WHITE)
+    private val radius = ctx.dp(if (compact) 16 else 20).toFloat()
+    private val seed = l.hashCode()
+    private var count = -1
     private val tight = ctx.tight || compact && ctx.resources.configuration.fontScale > 1.15f
 
     init {
         orientation = VERTICAL
         val p = ctx.dp(if (compact) 10 else 14)
-        setPadding(p, ctx.dp(if (compact) 8 else 12), p, ctx.dp(if (compact) 9 else 13))
-        val gold = Theme.xmas
-        background = ctx.touch(if (compact) Col.FIELD else Col.CARD, if (compact) 16 else 20, if (gold) ctx.dp(1) else 0, Theme.GOLD)
+        setPadding(p, ctx.dp((if (compact) 8 else 12) + if (Theme.xmas) 4 else 0), p, ctx.dp(if (compact) 13 else 17))
+        background = ctx.chunky(color, if (compact) 16 else 20, if (compact) 4 else 5)
         isClickable = true
         val top = ctx.row()
         top.addView(letter, lp(0, WRAP, 1f))
         badge.setPadding(ctx.dp(9), ctx.dp(4), ctx.dp(9), ctx.dp(4))
-        badge.background = rounded(if (compact) Col.CARD else Col.FIELD, ctx.dp(12).toFloat())
+        badge.background = rounded(Color.WHITE, ctx.dp(12).toFloat())
         top.addView(badge)
         top.addView(load)
         addView(top)
@@ -57,9 +60,17 @@ class KeyCell(ctx: Context, private val compact: Boolean) : LinearLayout(ctx) {
         pressFeedback(this, 0.95f)
     }
 
+    /** En Navidad, nieve encima de cada tecla. */
+    override fun dispatchDraw(c: Canvas) {
+        super.dispatchDraw(c)
+        if (Theme.xmas) Nieve.cap(c, width.toFloat(), resources.displayMetrics.density, radius, seed)
+    }
+
     fun bind(l: String) {
         val busy = l in TurnStore.pending
         val n = TurnStore.waitingCount(l)
+        if (count in 0 until n) badge.pop(1.5f)
+        count = n
         letter.put(l)
         badge.put("$n")
         badge.visibility = if (n > 0 && !busy) VISIBLE else GONE
@@ -80,6 +91,8 @@ class KeyGrid(
     private val cells = mutableMapOf<String, KeyCell>()
     init { orientation = VERTICAL }
 
+    fun cell(l: String): View? = cells[l]
+
     fun render() {
         val ls = TurnStore.letters.toList()
         if (ls != shown || (ls.isEmpty() && childCount == 0)) {
@@ -95,7 +108,7 @@ class KeyGrid(
             ls.chunked(cols).forEachIndexed { r, part ->
                 val row = LinearLayout(context)
                 part.forEachIndexed { i, l ->
-                    val c = KeyCell(context, compact)
+                    val c = KeyCell(context, compact, l)
                     c.setOnClickListener { it.tap(); if (l !in TurnStore.pending) onTap(l) }
                     if (onLong != null) c.setOnLongClickListener { onLong.invoke(); true }
                     cells[l] = c
@@ -192,11 +205,13 @@ class WaitBar(ctx: Context) : View(ctx) {
 
 /** Un turno en espera. */
 class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() -> Unit)?, snug: Boolean = false) : LinearLayout(ctx) {
-    private val code = ctx.label("", if (compact) 21f else 26f, Col.INK, BOLD)
+    private val code = ctx.label("", if (compact) 18f else if (snug) 20f else 22f, Color.WHITE, BOLD)
+    private var letter = ""
     private val big = ctx.label("", if (compact) 16f else 18f, Col.OK, SEMI)
     private val small = ctx.label("", if (compact || snug) 13f else 14f, Col.MUTE)
     private val bar = WaitBar(ctx)
     private val idle = if (compact) Col.FIELD else Col.CARD
+    private val call = ctx.btn("Llamar", Col.ACC, Color.WHITE, if (compact) 15f else 16f) {}
     private var stage = -1
     private val rad = if (compact) 14 else 18
 
@@ -206,15 +221,18 @@ class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() 
         setPadding(h, ctx.dp(if (compact) 8 else 10), ctx.dp(if (compact) 8 else 10), ctx.dp(if (compact) 9 else 12))
         val r = ctx.row()
         code.maxLines = 1
-        code.minWidth = ctx.dp(if (compact) 52 else 64)
-        r.addView(code, lp(WRAP, WRAP).apply { marginEnd = ctx.dp(if (snug) 3 else 8) })
+        code.minWidth = ctx.dp(if (compact) 52 else 60)
+        code.gravity = Gravity.CENTER
+        code.setPadding(ctx.dp(7), ctx.dp(8), ctx.dp(7), ctx.dp(8))
+        r.addView(code, lp(WRAP, WRAP).apply { marginEnd = ctx.dp(if (snug) 8 else 12) })
         val mid = ctx.column()
         big.maxLines = 1; small.maxLines = 1
         mid.addView(big)
         mid.addView(small, lp(WRAP, WRAP).top(ctx.dp(2)))
         r.addView(mid, lp(0, WRAP, 1f))
         if (onRemove != null) r.addView(ctx.iconBtn(R.drawable.ic_close, "Quitar turno") { onRemove() }.apply { layoutParams = lp(ctx.dp(if (snug) 38 else 44), ctx.dp(48)) })
-        r.addView(ctx.btn("Llamar", Col.INK, Col.ON_INK, if (compact) 15f else 16f) { onCall() }.apply {
+        r.addView(call.apply {
+            setOnClickListener { it.tap(); onCall() }
             (if (compact || snug) 11 else 15).let { setPadding(ctx.dp(it), 0, ctx.dp(it), 0) }
             if (compact) { minHeight = ctx.dp(44); minimumHeight = ctx.dp(44) }
         })
@@ -225,6 +243,13 @@ class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() 
     fun bind(t: Turn, now: Long) {
         val w = now - t.created
         code.put(t.code)
+        if (letter != t.letter) {
+            letter = t.letter
+            val col = Paleta.of(letter)
+            code.background = gradient(intArrayOf(mix(col, Color.WHITE, 0.18f), col)).apply { cornerRadius = context.dp(12).toFloat() }
+            call.background = context.chunky(col, 14, 3)
+            call.setPadding(call.paddingLeft, 0, call.paddingRight, context.dp(3))
+        }
         big.put(dur(w))
         big.setTextColor(waitColor(w))
         val st = Alerts.stage(t, now)
@@ -255,14 +280,26 @@ class CallBar(ctx: Context, private val compact: Boolean, onCall: () -> Unit) : 
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(ctx.dp(18), ctx.dp(if (compact) 9 else 12), ctx.dp(16), ctx.dp(if (compact) 9 else 12))
-        minimumHeight = ctx.dp(if (compact) 54 else 64)
+        setPadding(ctx.dp(18), ctx.dp(if (compact) 9 else 12), ctx.dp(16), ctx.dp(if (compact) 13 else 16))
+        minimumHeight = ctx.dp(if (compact) 58 else 68)
         val c = ctx.column()
         c.addView(title); c.addView(sub, lp(WRAP, WRAP).top(ctx.dp(1)))
         addView(c, lp(0, WRAP, 1f))
         addView(arrow)
         pressFeedback(this, 0.98f)
         setOnClickListener { it.tap(); onCall() }
+    }
+
+    private var nudged = 0L
+    /** De vez en cuando la flecha se asoma para invitar a llamar; si hay vencidos, el botón da un saltico. */
+    private fun nudge(st: Int) {
+        val n = android.os.SystemClock.uptimeMillis()
+        if (st < 0 || n - nudged < 4500 || !Theme.animationsOn(context)) return
+        nudged = n
+        arrow.animate().translationX(context.dp(9).toFloat()).setDuration(180).withEndAction {
+            arrow.animate().translationX(0f).setDuration(420).setInterpolator(android.view.animation.BounceInterpolator()).start()
+        }.start()
+        if (st == 2) pop(1.025f)
     }
 
     fun render(now: Long) {
@@ -280,11 +317,12 @@ class CallBar(ctx: Context, private val compact: Boolean, onCall: () -> Unit) : 
         sub.visibility = if (t == null) GONE else VISIBLE
         arrow.visibility = sub.visibility
         isEnabled = t != null
+        nudge(st)
         if (st != stage) {
             stage = st
-            val bg = when (st) { -1 -> Col.FIELD; 1 -> Col.WARN_FILL; 2 -> Col.BAD_FILL; else -> Col.INK }
-            val fg = when (st) { -1 -> Col.MUTE; 1 -> Col.DARK_INK; 2 -> Color.WHITE; else -> Col.ON_INK }
-            background = context.touch(bg, 18)
+            val bg = when (st) { 1 -> Color.parseColor("#FFB81F"); 2 -> Color.parseColor("#E8261C"); else -> Color.parseColor("#12905A") }
+            val fg = when (st) { -1 -> Col.MUTE; 1 -> Col.DARK_INK; else -> Color.WHITE }
+            background = if (st < 0) context.touch(Col.FIELD, 20) else context.chunky(bg, 20, 5)
             title.setTextColor(fg); sub.setTextColor(fg)
             arrow.imageTintList = android.content.res.ColorStateList.valueOf(fg)
         }

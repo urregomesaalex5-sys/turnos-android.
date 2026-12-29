@@ -169,7 +169,7 @@ class LevelLine(ctx: Context) : View(ctx) {
     private var values: List<Float> = emptyList()
     private var goal = 90f
     private val d = resources.displayMetrics.density
-    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; style = Paint.Style.STROKE; strokeWidth = 3f * d; strokeJoin = Paint.Join.ROUND }
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.ACC_TEXT; style = Paint.Style.STROKE; strokeWidth = 3.5f * d; strokeJoin = Paint.Join.ROUND }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grid = Paint().apply { color = Col.LINE; strokeWidth = 1f * d }
     private val goalP = Paint(Paint.ANTI_ALIAS_FLAG).apply {

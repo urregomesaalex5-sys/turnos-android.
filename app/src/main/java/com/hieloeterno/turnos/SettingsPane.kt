@@ -8,17 +8,17 @@ import android.widget.Switch
 
 /** Burbuja, apariencia, tablets y datos. */
 class SettingsPane(a: MainActivity) : Pane(a) {
-    private val page = Page(a, "Ajustes")
+    private val page = Page(a, "Ajustes", 3, R.drawable.ic_sliders)
     override val view = page.view
     private val dp = { v: Int -> a.dp(v) }
 
-    private val bubble = sw("Burbuja flotante", "Queda encima de Chrome y de cualquier app.") { a.toggleBubble() }
-    private val sound = sw("Sonido suave", "Un pitido corto al sacar y al llamar.") {
+    private val bubble = sw("Burbuja flotante", "Queda encima de Chrome y de cualquier app.", R.drawable.ic_bubble, "#E0263A") { a.toggleBubble() }
+    private val sound = sw("Sonido suave", "Un pitido corto al sacar y al llamar.", R.drawable.ic_star, "#1673F0") {
         val on = !Sound.on(a); Sound.set(a, on)
         if (on) Sound.play(a, false, force = true)
         render()
     }
-    private val xmas = sw("Decoración navideña", "Nieve, luces y gorro. Se pone sola del 1 de diciembre al 6 de enero.") { Theme.toggle(a); a.recreate() }
+    private val xmas = sw("Decoración navideña", "Nieve, luces y gorro. Se pone sola del 1 de diciembre al 6 de enero.", R.drawable.ic_ticket, "#12905A") { Theme.toggle(a); a.recreate() }
     private val modes = listOf("auto", "off", "on")
     private val look = Segment(a) { Theme.setDarkMode(a, modes[it]); a.recreate() }
 
@@ -35,16 +35,17 @@ class SettingsPane(a: MainActivity) : Pane(a) {
 
     private class Sw(val box: LinearLayout, val s: Switch)
 
-    private fun sw(t: String, help: String, tap: () -> Unit): Sw {
+    private fun sw(t: String, help: String, ic: Int, color: String, tap: () -> Unit): Sw {
         val r = a.row().apply { setPadding(0, a.dp(10), 0, a.dp(10)); minimumHeight = a.dp(56) }
         val c = a.column()
         c.addView(a.label(t, 17f, Col.INK, SEMI))
         c.addView(a.label(help, 14f, Col.MUTE), lp(WRAP, WRAP).top(a.dp(2)))
-        r.addView(c, lp(0, WRAP, 1f).apply { marginEnd = a.dp(14) })
+        r.addView(a.badge(ic, android.graphics.Color.parseColor(color)))
+        r.addView(c, lp(0, WRAP, 1f).apply { marginStart = a.dp(12); marginEnd = a.dp(14) })
         val st = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
         val s = Switch(a).apply {
             isClickable = false
-            trackTintList = ColorStateList(st, intArrayOf(Col.OK_FILL, Col.MUTE))
+            trackTintList = ColorStateList(st, intArrayOf(Col.ACC, Col.MUTE))
             thumbTintList = ColorStateList(st, intArrayOf(android.graphics.Color.WHITE, android.graphics.Color.WHITE))
         }
         r.addView(s)
@@ -57,11 +58,11 @@ class SettingsPane(a: MainActivity) : Pane(a) {
         b.addView(bubble.box); b.addView(sound.box); b.addView(xmas.box)
         page.card(b)
 
-        val l = a.cardBox("Apariencia", "Automática sigue lo que tenga puesto el equipo.")
+        val l = a.cardBox("Apariencia", "Automática sigue lo que tenga puesto el equipo.", R.drawable.ic_moon, Paleta.tabs[1])
         l.addView(look, lp(MATCH, WRAP).top(dp(12)))
         page.card(l)
 
-        val s = a.cardBox("Tablets sincronizadas")
+        val s = a.cardBox("Tablets sincronizadas", null, R.drawable.ic_tablet, Paleta.tabs[2])
         s.addView(syncState, lp(MATCH, WRAP).top(dp(10)))
         s.addView(syncHelp, lp(MATCH, WRAP).top(dp(3)))
         join.addView(office, lp(MATCH, WRAP).top(dp(14)))
@@ -71,7 +72,7 @@ class SettingsPane(a: MainActivity) : Pane(a) {
         s.addView(leave, lp(MATCH, WRAP).top(dp(14)))
         page.card(s, second = true)
 
-        val d = a.cardBox("Datos de hoy", "Cada día empieza solo desde cero a medianoche. Los días anteriores quedan en el historial.")
+        val d = a.cardBox("Datos de hoy", "Cada día empieza solo desde cero a medianoche. Los días anteriores quedan en el historial.", R.drawable.ic_calendar, android.graphics.Color.parseColor("#D9560B"))
         d.addView(a.btn("Borrar los turnos de hoy", Col.BAD_SOFT, Col.BAD) {
             a.dialog().setTitle("¿Borrar los turnos de hoy?")
                 .setMessage("Se borran los turnos y el nivel de servicio de hoy" + (if (TurnStore.office != null) " en todas las tablets" else "") + ", y la numeración vuelve a 1. Los días anteriores no se tocan.")

@@ -243,16 +243,17 @@ class BubbleService : Service() {
 
     /** Todo lo que cambia dentro del panel; se crea una sola vez al abrirlo. */
     private inner class Parts {
-        val clock = label("", 20f, Col.INK, SEMI)
+        val clock = label("", 22f, Color.WHITE, BOLD)
+        val mascot = Turnito(this@BubbleService).apply { setOnClickListener { it.tap(); brinca(); clock.pop(1.15f) } }
         val seg = Segment(this@BubbleService) { tab = it; render() }.apply { size = 14f }
         val gen = column()
         val wait = column()
         val est = column()
-        val keys = KeyGrid(this@BubbleService, 3, true, { l -> Sound.play(this@BubbleService, false); TurnStore.generate(l) })
+        val keys = KeyGrid(this@BubbleService, 3, true, { l -> Sound.play(this@BubbleService, false); TurnStore.generate(l) { cheer() } })
         val msg = label("", 15f, Col.INK, SEMI)
         val undo = btn("Deshacer", Color.TRANSPARENT, Col.WARN, 15f) { TurnStore.undo() }.apply { setPadding(dp(10), 0, dp(10), 0) }
         val call = CallBar(this@BubbleService, true) {
-            TurnStore.waiting.firstOrNull()?.let { Sound.play(this@BubbleService, true); TurnStore.call(it.id) }
+            TurnStore.waiting.firstOrNull()?.let { Sound.play(this@BubbleService, true); TurnStore.call(it.id); cheer() }
         }
         val pct = label("", 26f, Col.INK, BOLD)
         val pctInfo = label("", 14f, Col.MUTE)
@@ -261,42 +262,48 @@ class BubbleService : Service() {
         val rows = column()
         val empty = label("Nadie en espera.", 15f, Col.MUTE).apply { setPadding(dp(2), dp(10), 0, dp(10)) }
         val list = SyncList<Turn, WaitRow>(rows, 6, { it.id },
-            { t -> WaitRow(this@BubbleService, true, { Sound.play(this@BubbleService, true); TurnStore.call(t.id) }, null) },
+            { t -> WaitRow(this@BubbleService, true, { Sound.play(this@BubbleService, true); TurnStore.call(t.id); cheer() }, null) },
             { v, t -> v.bind(t, TurnStore.now()) },
             { id -> if (TurnStore.turns.any { it.id == id }) 1 else -1 })
         val chips = ChipRow(this@BubbleService)
-        val tell = label("", 32f, Col.INK, BOLD)
+        val tell = label("", 32f, Col.ACC_TEXT, BOLD)
         val exact = label("", 15f, Col.INK, SEMI)
         val detail = label("", 14f, Col.MUTE)
     }
     private var parts: Parts? = null
+    /** Turnito y la burbuja celebran cada turno. */
+    private fun cheer() { parts?.mascot?.brinca(); parts?.msg?.pop(1.06f); bubble.salta() }
 
     private fun openPanel() {
         val u = Parts()
         parts = u
         val p = column().apply {
-            background = rounded(Col.CARD, dp(24).toFloat(), dp(1), if (Theme.xmas) Theme.GOLD else Col.LINE)
+            background = rounded(Col.CARD, dp(26).toFloat())
             clipToOutline = true
         }
-        if (Theme.xmas) p.addView(FrameLayout(this).apply {
-            setBackgroundColor(Col.NIGHT)
-            addView(Garland(this@BubbleService), flp(MATCH, WRAP))
-        }, lp(MATCH, WRAP))
-        val body = column().apply { setPadding(dp(14), dp(8), dp(14), dp(14)) }
+        // Cabecera de color con el reloj, Turnito y los botones
+        val head = row().apply { setPadding(dp(8), dp(4), dp(8), dp(if (Theme.xmas) 26 else 4)) }
+        val top = FrameLayout(this).apply {
+            background = gradient(Paleta.header(0))
+            addView(Bolitas(this@BubbleService), flp(MATCH, MATCH))
+            addView(head, flp(MATCH, WRAP))
+            if (Theme.xmas) addView(Garland(this@BubbleService), flp(MATCH, WRAP, Gravity.BOTTOM))
+        }
+        p.addView(top, lp(MATCH, WRAP))
+        val body = column().apply { setPadding(dp(14), dp(10), dp(14), dp(14)) }
         // En pantallas bajitas (celular acostado) baja todo el panel; en las demás, solo la lista
         val low = screenH < dp(600)
-        p.addView(MaxScroll(this).apply { isVerticalScrollBarEnabled = false; maxH = screenH - dp(if (Theme.xmas) 64 else 34); addView(body) })
+        p.addView(MaxScroll(this).apply { isVerticalScrollBarEnabled = false; maxH = screenH - dp(if (Theme.xmas) 110 else 90); addView(body) })
         u.scroll.maxH = if (low) Int.MAX_VALUE else (screenH - dp(480)).coerceIn(dp(110), dp(330))
 
-        val head = row()
-        head.addView(u.clock, lp(0, WRAP, 1f))
-        head.addView(iconBtn(R.drawable.ic_open, "Abrir la app", Col.INK) {
+        head.addView(u.mascot, lp(dp(52), dp(52)))
+        head.addView(u.clock, lp(0, WRAP, 1f).apply { marginStart = dp(6) })
+        head.addView(iconBtn(R.drawable.ic_open, "Abrir la app", Color.WHITE) {
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             closePanel(true)
         })
-        head.addView(iconBtn(R.drawable.ic_close, "Cerrar", Col.INK) { closePanel(true) })
-        body.addView(head)
-        body.addView(u.seg, lp(MATCH, WRAP).top(dp(4)))
+        head.addView(iconBtn(R.drawable.ic_close, "Cerrar", Color.WHITE) { closePanel(true) })
+        body.addView(u.seg, lp(MATCH, WRAP))
 
         // Sacar
         u.gen.addView(u.keys)
@@ -392,6 +399,7 @@ class BubbleService : Service() {
         u.est.visibility = if (tab == 2) View.VISIBLE else View.GONE
         u.call.visibility = if (tab != 2) View.VISIBLE else View.GONE
         u.call.render(now)
+        u.mascot.cara = TurnsPane.caraDe(TurnStore.level(), Goal.get(this))
         when (tab) {
             0 -> {
                 u.keys.render()

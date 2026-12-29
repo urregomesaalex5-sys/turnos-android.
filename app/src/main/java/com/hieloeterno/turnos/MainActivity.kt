@@ -62,6 +62,8 @@ class MainActivity : Activity() {
     private lateinit var host: FrameLayout
     private lateinit var nav: LinearLayout
     private lateinit var callBar: CallBar
+    lateinit var fiesta: Fiesta
+        private set
     private var callWrap: View? = null
     private lateinit var snack: LinearLayout
     private lateinit var snackText: TextView
@@ -138,6 +140,7 @@ class MainActivity : Activity() {
 
     private fun build(): View {
         root = FrameLayout(this).apply { setBackgroundColor(Col.BG) }
+        fiesta = Fiesta(root)
         host = FrameLayout(this)
         nav = if (wide) buildRail() else buildBottomNav()
         callBar = CallBar(this, false) { callNext() }
@@ -255,10 +258,11 @@ class MainActivity : Activity() {
         navItems.forEachIndexed { k, n ->
             val on = k == i
             n.box.isSelected = on
-            val c = if (on) Col.INK else Col.MUTE
-            n.ic.imageTintList = ColorStateList.valueOf(c)
-            n.tx.setTextColor(c)
-            n.pill.background = if (on) rounded(Col.FIELD, dp(16).toFloat()) else null
+            val c = Paleta.tabs[k]
+            n.ic.imageTintList = ColorStateList.valueOf(if (on) Color.WHITE else Col.MUTE)
+            n.tx.setTextColor(if (on) (if (Theme.dark) mix(c, Color.WHITE, 0.5f) else c) else Col.MUTE)
+            n.pill.background = if (on) gradient(intArrayOf(c, mix(c, Color.WHITE, 0.22f))).apply { cornerRadius = dp(16).toFloat() } else null
+            if (on && changed) n.pill.pop(1.25f)
         }
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
         updateCallBar()
@@ -332,8 +336,24 @@ class MainActivity : Activity() {
 
     // ---------------- Acciones ----------------
 
-    fun generate(l: String) { Sound.play(this, false); TurnStore.generate(l) }
-    fun call(id: String) { Sound.play(this, true); TurnStore.call(id) }
+    private val turnsPane get() = panes[0] as? TurnsPane
+    fun generate(l: String) {
+        Sound.play(this, false)
+        TurnStore.generate(l) { t ->
+            fiesta.fly(turnsPane?.keyOf(l), if (wide) turnsPane?.queueAnchor else callBar, t.code, Paleta.of(l))
+            turnsPane?.cheer()
+        }
+    }
+    fun call(id: String) {
+        val t = TurnStore.turns.find { it.id == id } ?: return
+        Sound.play(this, true)
+        TurnStore.call(id)
+        fiesta.burst(if (wide) turnsPane?.bigCall else callBar, Paleta.of(t.letter))
+        turnsPane?.cheer()
+        // Racha de turnos a tiempo: cada 10 hay fiesta
+        val r = Racha.hoy()
+        if (r > 0 && r % 10 == 0) celebrate("¡Racha de $r turnos a tiempo!")
+    }
     fun callNext() { TurnStore.waiting.firstOrNull()?.let { call(it.id) } }
     fun flipDark() { Theme.flipDark(this); recreate() }
 
