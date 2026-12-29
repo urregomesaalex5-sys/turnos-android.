@@ -19,6 +19,7 @@ android {
         targetSdk = 35
         versionCode = 11
         versionName = "3.8"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Firma fija desde los secretos de GitHub: así cada versión nueva se instala
@@ -55,4 +56,9 @@ android {
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-database")
+
+    // Solo para las pruebas y las capturas automáticas (no va dentro del APK)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
