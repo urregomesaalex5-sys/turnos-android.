@@ -160,6 +160,7 @@ object TurnStore {
         day = today
         turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
         undoAction = null; undoLabel = null
+        pendingSeq.clear(); manualAt.clear(); savePending()
         if (officeRef != null) attachDay()
         saveNow()
         emit()
@@ -266,6 +267,7 @@ object TurnStore {
         r.addValueEventListener(l)
         dayRef = r
         dayListener = l
+        resumePending()
     }
 
     /** Pasa los datos de la versión anterior (todo junto) al formato por días. */
@@ -339,8 +341,9 @@ object TurnStore {
     /** Número que sigue. Se salta los que ya se entregaron en la última hora (dos clientes nunca quedan con el mismo). */
     fun next(letter: String): Int = freeFrom((seq[letter] ?: 0) + 1, recentNums(letter))
     private fun recentNums(letter: String): Set<Int> {
-        val since = now() - 60 * 60_000L
-        return turns.filter { it.letter == letter && it.created > since }.map { it.num }.toSet()
+        // Si alguien puso "vamos en…" a mano, solo se saltan los que siguen esperando o salieron después
+        val since = maxOf(now() - 60 * 60_000L, manualAt[letter] ?: 0L)
+        return turns.filter { it.letter == letter && (it.created > since || it.called == null) }.map { it.num }.toSet()
     }
     private fun freeFrom(n: Int, used: Set<Int>): Int { var k = n; while (k in used) k++; return k }
     fun waitingCount(letter: String): Int = turns.count { it.letter == letter && it.called == null }
@@ -417,15 +420,24 @@ object TurnStore {
             if (!pending.add(letter)) return // ya se está sacando uno de esta letra
             val used = recentNums(letter)
             emit()
+            // Si la red se queda pegada, a los 6 s se saca con el número de esta tablet
+            // y se ignora la respuesta que llegue tarde (antes salían turnos de más).
             var finished = false
-            val safety = Runnable { if (!finished) { pending.remove(letter); emit() } }
-            main.postDelayed(safety, 10_000)
+            val safety = Runnable {
+                if (!finished) {
+                    finished = true
+                    pending.remove(letter)
+                    addTurn(letter, next(letter), alsoSeq = true, onDone = onDone)
+                }
+            }
+            main.postDelayed(safety, 6_000)
             r.child("seq").child(letter).runTransaction(object : Transaction.Handler {
                 override fun doTransaction(cur: MutableData): Transaction.Result {
                     cur.value = freeFrom((cur.getValue(Long::class.java) ?: 0L).toInt() + 1, used)
                     return Transaction.success(cur)
                 }
                 override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {
+                    if (finished) return
                     finished = true
                     main.removeCallbacks(safety)
                     pending.remove(letter)
@@ -450,17 +462,52 @@ object TurnStore {
         if (alsoSeq) raiseSeq(letter, n)
         setUndo("${t.code} · dígale ${est.tellLow} a ${est.tellHigh} min") {
             turns.removeAll { it.id == t.id }
-            val back = mutableMapOf<String, Any?>("turns/${t.id}" to null)
-            if (seq[letter] == n) { seq[letter] = n - 1; back["seq/$letter"] = n - 1 }
-            commit(back)
+            commit(mapOf("turns/${t.id}" to null))
+            if (seq[letter] == n) lowerSeq(letter, n)
         }
         onDone(t)
     }
 
+    // Contadores que se subieron sin internet y el servidor todavía no confirma. Se guardan en la
+    // tablet: si la app se cierra antes de volver la conexión, no se pierde la numeración.
+    private val manualAt = mutableMapOf<String, Long>()
+    private val pendingSeq = mutableMapOf<String, Int>()
+    private fun savePending() {
+        prefs.edit().putString("seqPend", JSONObject().put("day", day).put("seq", JSONObject(pendingSeq as Map<*, *>)).toString()).apply()
+    }
+    private fun dropPending(letter: String) { if (pendingSeq.remove(letter) != null) savePending() }
+    private fun resumePending() {
+        try {
+            val o = JSONObject(prefs.getString("seqPend", null) ?: return)
+            if (o.optString("day") != day) return
+            val q = o.getJSONObject("seq")
+            for (k in q.keys().asSequence().toList()) raiseSeq(k, q.getInt(k))
+        } catch (_: Exception) {}
+    }
+
     private fun raiseSeq(letter: String, n: Int) {
-        dayRef?.child("seq")?.child(letter)?.runTransaction(object : Transaction.Handler {
+        val r = dayRef ?: return
+        pendingSeq[letter] = maxOf(n, pendingSeq[letter] ?: 0)
+        savePending()
+        r.child("seq").child(letter).runTransaction(object : Transaction.Handler {
             override fun doTransaction(cur: MutableData): Transaction.Result {
                 if ((cur.getValue(Long::class.java) ?: 0L) < n) cur.value = n
+                return Transaction.success(cur)
+            }
+            override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {
+                if (committed && (pendingSeq[letter] ?: 0) <= n) dropPending(letter)
+            }
+        })
+    }
+
+    /** Al deshacer un turno: el contador baja solo si nadie más ha sacado otro después. */
+    private fun lowerSeq(letter: String, n: Int) {
+        seq[letter] = n - 1
+        dropPending(letter)
+        scheduleSave(); emit()
+        dayRef?.child("seq")?.child(letter)?.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(cur: MutableData): Transaction.Result {
+                if (cur.getValue(Long::class.java) == n.toLong()) cur.value = n - 1
                 return Transaction.success(cur)
             }
             override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {}
@@ -471,11 +518,21 @@ object TurnStore {
     fun uncall(id: String) {
         val t = turns.find { it.id == id } ?: return
         val at = t.called ?: return
+        val oT = baseTotal; val oO = baseOk
         t.called = null
-        commit(mapOf("turns/$id/called" to null))
+        val up = mutableMapOf<String, Any?>("turns/$id/called" to null)
+        if (baseTotal > 0 && at <= baseAt) {
+            // Ya estaba contado dentro de la base: sale de ahí para no contarlo dos veces
+            baseTotal--
+            if (at - t.created <= LIMIT_MS) baseOk = (baseOk - 1).coerceAtLeast(0)
+            baseOk = baseOk.coerceAtMost(baseTotal)
+            up["baseTotal"] = baseTotal; up["baseOk"] = baseOk
+        }
+        commit(up)
         setUndo("${t.code} volvió a la espera") {
             turns.find { it.id == id }?.called = at
-            commit(mapOf("turns/$id/called" to at))
+            baseTotal = oT; baseOk = oO
+            commit(mapOf("turns/$id/called" to at, "baseTotal" to oT, "baseOk" to oO))
         }
     }
 
@@ -509,6 +566,8 @@ object TurnStore {
     /** "Vamos en el T11": el próximo será T12. */
     fun setSeq(letter: String, n: Int) {
         val old = seq[letter]
+        manualAt[letter] = now()
+        dropPending(letter)
         seq[letter] = n
         commit(mapOf("seq/$letter" to n))
         setUndo("Vamos en $letter$n") {
@@ -541,6 +600,13 @@ object TurnStore {
         val oldSeq = seq.toMap()
         val oT = baseTotal; val oO = baseOk; val oA = baseAt; val oE = baseEst
         turns.clear(); seq.clear(); baseTotal = 0; baseOk = 0; baseAt = 0L; baseEst = false
+        pendingSeq.clear(); manualAt.clear(); savePending()
+        // El total del mes tampoco debe seguir contando lo borrado
+        if (resumen[day]?.official == false) {
+            resumen.remove(day)
+            saveResumenLocal()
+            officeRef?.child("resumen")?.child(day)?.removeValue()
+        }
         commit(mapOf("turns" to null, "seq" to null, "baseTotal" to 0, "baseOk" to 0, "baseAt" to 0L, "baseEst" to false))
         setUndo("Día reiniciado") {
             turns.clear(); turns.addAll(oldTurns)
@@ -902,6 +968,7 @@ object TurnStore {
             val k = c.key ?: continue
             seq[k] = (c.getValue(Long::class.java) ?: 0L).toInt()
         }
+        for ((l, n) in pendingSeq) if ((seq[l] ?: 0) < n) seq[l] = n
         for (c in s.child("turns").children) turnFrom(c)?.let { turns.add(it) }
         baseTotal = (s.child("baseTotal").getValue(Long::class.java) ?: 0L).toInt()
         baseOk = (s.child("baseOk").getValue(Long::class.java) ?: 0L).toInt()

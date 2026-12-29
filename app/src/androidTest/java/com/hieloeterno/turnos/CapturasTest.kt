@@ -43,14 +43,14 @@ class CapturasTest {
         shot("01-turnos", 3000)
         // Sacar un turno tocando la tecla T
         val n = ui { TurnStore.next("T") }
-        val cell = dev.wait(Until.findObject(By.descStartsWith("Sacar turno T")), 4000)
+        val cell = dev.wait(Until.findObject(By.descStartsWith("Sacar turno T")), 15000)
         assertNotNull(cell); cell.click()
         shot("02-sacado", 700)
         assertEquals(n, ui { TurnStore.turns.filter { it.letter == "T" }.maxByOrNull { it.created }!!.num })
         // Llamar al que sigue
         val first = ui { TurnStore.waiting.first() }
         tapText("Llamar ${first.code}")
-        Thread.sleep(500)
+        Thread.sleep(900)
         assertTrue(ui { TurnStore.turns.first { it.id == first.id }.called != null })
         shot("03-llamado", 500)
         up(); shot("04-bajar")

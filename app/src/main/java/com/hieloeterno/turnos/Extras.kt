@@ -167,11 +167,15 @@ object MonthGoal {
 object Summary {
     private val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
-    fun build(d: DayData, goal: Int, isToday: Boolean): String {
+    fun build(d: DayData, goal: Int, isToday: Boolean, official: DaySum? = null): String {
         val lv = TurnStore.levelOf(d.turns, d.baseTotal, d.baseOk, d.baseAt)
         val fecha = try {
             SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "CO")).format(iso.parse(d.date)!!)
         } catch (e: Exception) { d.date }
+        if (official != null) return "*Resumen de turnos – $fecha*\n\n" +
+            "Nivel de servicio: *${pctText(official.pct)}*\n" +
+            "Turnos: ${official.total} (${official.ok} con 15 min o menos, ${official.total - official.ok} vencidos)\n" +
+            "Datos del reporte oficial."
         val avg = TurnStore.avgWait(d.turns.filter { val c = it.called; c != null && c > d.baseAt })
         val maxW = d.turns.mapNotNull { t -> t.called?.let { it - t.created } }.maxOrNull()
         val cal = Calendar.getInstance()

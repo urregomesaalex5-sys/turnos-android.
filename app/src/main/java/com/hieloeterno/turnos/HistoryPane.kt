@@ -84,7 +84,8 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         s.addView(dayNote, lp(MATCH, WRAP).top(dp(14)))
         s.addView(a.mainBtn("Enviar resumen a la jefe") {
             days.find { it.date == selected }?.let { dd ->
-                Summary.share(a, Summary.build(if (dd.date == TurnStore.day) todayData() else dd, Goal.get(a), isToday = dd.date == TurnStore.day))
+                Summary.share(a, Summary.build(if (dd.date == TurnStore.day) todayData() else dd, Goal.get(a), isToday = dd.date == TurnStore.day,
+                    official = TurnStore.resumen[dd.date]?.takeIf { it.official && dd.date != TurnStore.day }))
             }
         }, lp(MATCH, WRAP).top(dp(14)))
         put(0, s)
@@ -401,7 +402,8 @@ class HistoryPane(a: MainActivity) : Pane(a) {
             if (Theme.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert,
             { _, y, m, d ->
                 formDate = "%04d-%02d-%02d".format(y, m + 1, d)
-                TurnStore.resumen[formDate]?.takeIf { it.official }?.let { formTotal.setText("${it.total}"); formOk.setText("${it.ok}") }
+                val o = TurnStore.resumen[formDate]?.takeIf { it.official }
+                formTotal.setText(o?.total?.toString() ?: ""); formOk.setText(o?.ok?.toString() ?: "")
                 force()
             }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
     }

@@ -283,7 +283,10 @@ class BubbleService : Service() {
             addView(Garland(this@BubbleService), flp(MATCH, WRAP))
         }, lp(MATCH, WRAP))
         val body = column().apply { setPadding(dp(14), dp(8), dp(14), dp(14)) }
-        p.addView(body)
+        // En pantallas bajitas (celular acostado) baja todo el panel; en las demás, solo la lista
+        val low = screenH < dp(600)
+        p.addView(MaxScroll(this).apply { isVerticalScrollBarEnabled = false; maxH = screenH - dp(if (Theme.xmas) 64 else 34); addView(body) })
+        u.scroll.maxH = if (low) Int.MAX_VALUE else (screenH - dp(480)).coerceIn(dp(110), dp(330))
 
         val head = row()
         head.addView(u.clock, lp(0, WRAP, 1f))
@@ -406,7 +409,6 @@ class BubbleService : Service() {
                 u.pctInfo.text = if (lv.total == 0) "nivel de servicio" else "${lv.ok} de ${lv.total} a tiempo"
                 u.bar.set(lv.pct, goal, levelFill(lv.pct))
                 u.empty.visibility = if (waiting.isEmpty()) View.VISIBLE else View.GONE
-                u.scroll.maxH = (screenH - dp(470)).coerceIn(dp(110), dp(330))
                 u.list.set(waiting)
             }
             else -> {

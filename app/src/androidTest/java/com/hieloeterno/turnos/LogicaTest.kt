@@ -38,6 +38,9 @@ class LogicaTest {
         assertEquals(14, S.next("T"))
         S.generate("T"); assertEquals(14, S.turns.last().num)
         S.setSeq("T", 0); assertEquals(1, S.next("T"))
+        // Los llamados antes de corregir a mano no estorban: vuelve a salir T12
+        S.turns.toList().forEach { S.call(it.id) }
+        Thread.sleep(5); S.setSeq("T", 11); assertEquals(12, S.next("T"))
     }
 
     @Test fun deshacer() = ui {
@@ -73,6 +76,11 @@ class LogicaTest {
         S.generate("T"); S.call(S.turns.last().id)
         assertEquals(101, S.level().total); assertEquals(87, S.level().ok)
         S.clearBase(); assertEquals(2, S.level().total)
+        // Devolver uno que estaba dentro de la base y volverlo a llamar: el total queda igual
+        S.resetDay(); S.generate("T"); val id = S.turns.last().id; S.call(id); Thread.sleep(5)
+        S.setBase(50, 80.0); Thread.sleep(5)
+        S.uncall(id); assertEquals(49, S.level().total); Thread.sleep(5)
+        S.call(id); assertEquals(50, S.level().total); assertEquals(40, S.level().ok)
     }
 
     @Test fun metas() = ui {
@@ -91,6 +99,14 @@ class LogicaTest {
             .forEachIndexed { i, (t, ok) -> S.setOfficial("2025-12-%02d".format(i + 1), t, ok) }
         val m = S.monthSum("2025-12")
         assertEquals(2197, m.total); assertEquals(1687, m.ok)
+    }
+
+    @Test fun borrarElDiaTambienLoSacaDelMes() = ui {
+        val ym = S.day.substring(0, 7)
+        val before = S.monthSum(ym).total
+        S.generate("T"); S.call(S.turns.last().id); S.checkDay()
+        assertEquals(before + 1, S.monthSum(ym).total)
+        S.resetDay(); assertEquals(before, S.monthSum(ym).total)
     }
 
     @Test fun avisos() = ui {
