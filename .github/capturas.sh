@@ -11,7 +11,7 @@ adb shell setprop persist.sys.timezone America/Bogota
 adb logcat -c
 run() { # nombre tamaño densidad oscuro clases
   adb shell wm size $2; adb shell wm density $3; sleep 3
-  adb shell am instrument -w -e pre $1 -e dark $4 $5 $P.test/androidx.test.runner.AndroidJUnitRunner | tee -a prueba.txt
+  adb shell am instrument -w -e pre $1 -e dark $4 $5  $P.test/androidx.test.runner.AndroidJUnitRunner | tee -a prueba.txt
 }
 . .github/tamanos.sh
 adb pull /sdcard/caps caps

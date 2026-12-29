@@ -81,9 +81,9 @@ class BarChart(ctx: Context) : View(ctx) {
         style = Paint.Style.STROKE; strokeWidth = 2f * d
         pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
     }
-    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 12 * d; textAlign = Paint.Align.CENTER }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; textSize = 13 * d; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
-    private val refT = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 12 * d; isFakeBoldText = true }
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; typeface = Type.get(ctx, MED); textSize = 13 * d; textAlign = Paint.Align.CENTER }
+    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.INK; textSize = 13 * d; typeface = Type.get(ctx, SEMI); textAlign = Paint.Align.CENTER }
+    private val refT = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 13 * d; typeface = Type.get(ctx, SEMI) }
     private val grow = Grow(this)
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); grow.attach(); grow.check() }
@@ -92,7 +92,7 @@ class BarChart(ctx: Context) : View(ctx) {
 
     fun setData(
         labels: List<String>, values: List<Float>, colors: List<Int>, texts: List<String>,
-        ref: Float? = null, refLabel: String = "", refColor: Int = Col.RED, minMax: Float = 1f
+        ref: Float? = null, refLabel: String = "", refColor: Int = Col.BAD, minMax: Float = 1f
     ) {
         // Solo vuelve a crecer si cambiaron los datos (no al tocar una barra).
         val changed = this.labels != labels || this.values != values
@@ -133,7 +133,7 @@ class BarChart(ctx: Context) : View(ctx) {
             val x0 = left + slot * i + slot * 0.14f
             val x1 = left + slot * (i + 1) - slot * 0.14f
             val v = values.getOrElse(i) { 0f }
-            bar.color = colors.getOrElse(i) { Col.RED }
+            bar.color = colors.getOrElse(i) { Col.BAD }
             bar.alpha = if (selected < 0 || selected == i) 255 else 90
             if (v > 0f) {
                 val yt = y(v)
@@ -172,9 +172,9 @@ class LevelLine(ctx: Context) : View(ctx) {
         color = Col.OK; style = Paint.Style.STROKE; strokeWidth = 2f * d
         pathEffect = DashPathEffect(floatArrayOf(8 * d, 6 * d), 0f)
     }
-    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 12 * d; textAlign = Paint.Align.CENTER }
-    private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; textSize = 11 * d; textAlign = Paint.Align.LEFT }
-    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * d; isFakeBoldText = true }
+    private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; typeface = Type.get(ctx, MED); textSize = 13 * d; textAlign = Paint.Align.CENTER }
+    private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Col.MUTE; typeface = Type.get(ctx, MED); textSize = 12 * d; textAlign = Paint.Align.LEFT }
+    private val big = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 14 * d; typeface = Type.get(ctx, SEMI) }
     private var lo = 50f
     private val grow = Grow(this)
 
@@ -228,7 +228,7 @@ class LevelLine(ctx: Context) : View(ctx) {
             val x = if (n > 1) left + step * i else (left + right) / 2
             val reach = if (n > 1) i.toFloat() / (n - 1) else 0f
             if (reach <= g + 1e-4f) {
-                dot.color = levelColor(v.toDouble())
+                dot.color = levelFill(v.toDouble())
                 c.drawCircle(x, y(v), 6 * d, dot)
             }
             if (i % every == 0 || i == n - 1) c.drawText(labels[i], x, bottom + 16 * d, lab)

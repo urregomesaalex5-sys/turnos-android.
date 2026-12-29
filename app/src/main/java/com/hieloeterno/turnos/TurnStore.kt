@@ -336,7 +336,13 @@ object TurnStore {
     // ---------- Consultas ----------
     val waiting: List<Turn> get() = turns.filter { it.called == null }.sortedBy { it.created }
     val calledList: List<Turn> get() = turns.filter { it.called != null }.sortedByDescending { it.called }
-    fun next(letter: String): Int = (seq[letter] ?: 0) + 1
+    /** Número que sigue. Se salta los que ya se entregaron en la última hora (dos clientes nunca quedan con el mismo). */
+    fun next(letter: String): Int = freeFrom((seq[letter] ?: 0) + 1, recentNums(letter))
+    private fun recentNums(letter: String): Set<Int> {
+        val since = now() - 60 * 60_000L
+        return turns.filter { it.letter == letter && it.created > since }.map { it.num }.toSet()
+    }
+    private fun freeFrom(n: Int, used: Set<Int>): Int { var k = n; while (k in used) k++; return k }
     fun waitingCount(letter: String): Int = turns.count { it.letter == letter && it.called == null }
     fun lateCount(now: Long = now()): Int = turns.count { it.called == null && now - it.created > LIMIT_MS }
     fun avgWaitMs(): Long? = avgWait(turns)
@@ -401,15 +407,15 @@ object TurnStore {
         checkDay()
         val r = dayRef
         if (r != null && online) {
-            if (!pending.add(letter)) { /* ya se está sacando uno de esta letra */ }
+            if (!pending.add(letter)) return // ya se está sacando uno de esta letra
+            val used = recentNums(letter)
             emit()
             var finished = false
             val safety = Runnable { if (!finished) { pending.remove(letter); emit() } }
             main.postDelayed(safety, 10_000)
             r.child("seq").child(letter).runTransaction(object : Transaction.Handler {
                 override fun doTransaction(cur: MutableData): Transaction.Result {
-                    val v = (cur.getValue(Long::class.java) ?: 0L) + 1
-                    cur.value = v
+                    cur.value = freeFrom((cur.getValue(Long::class.java) ?: 0L).toInt() + 1, used)
                     return Transaction.success(cur)
                 }
                 override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {
@@ -427,13 +433,15 @@ object TurnStore {
     }
 
     private fun addTurn(letter: String, n: Int, alsoSeq: Boolean, onDone: (Turn) -> Unit) {
+        val est = estimate(letter) // antes de sumarlo a la fila
         val t = Turn(UUID.randomUUID().toString(), letter, n, now(), null)
         if ((seq[letter] ?: 0) < n) seq[letter] = n
         turns.add(t)
         val up = mutableMapOf<String, Any?>("turns/${t.id}" to turnMap(t))
-        if (alsoSeq) up["seq/$letter"] = n
         commit(up)
-        setUndo("${t.code} generado") {
+        // Sin internet el contador se sube después sin bajar el de la otra tablet.
+        if (alsoSeq) raiseSeq(letter, n)
+        setUndo("${t.code} · dígale ${est.tellLow} a ${est.tellHigh} min") {
             turns.removeAll { it.id == t.id }
             val back = mutableMapOf<String, Any?>("turns/${t.id}" to null)
             if (seq[letter] == n) { seq[letter] = n - 1; back["seq/$letter"] = n - 1 }
@@ -442,8 +450,30 @@ object TurnStore {
         onDone(t)
     }
 
-    fun call(id: String) {
+    private fun raiseSeq(letter: String, n: Int) {
+        dayRef?.child("seq")?.child(letter)?.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(cur: MutableData): Transaction.Result {
+                if ((cur.getValue(Long::class.java) ?: 0L) < n) cur.value = n
+                return Transaction.success(cur)
+            }
+            override fun onComplete(e: DatabaseError?, committed: Boolean, s: DataSnapshot?) {}
+        })
+    }
+
+    /** Se llamó por error: vuelve a la lista de espera con su hora original. */
+    fun uncall(id: String) {
         val t = turns.find { it.id == id } ?: return
+        val at = t.called ?: return
+        t.called = null
+        commit(mapOf("turns/$id/called" to null))
+        setUndo("${t.code} volvió a la espera") {
+            turns.find { it.id == id }?.called = at
+            commit(mapOf("turns/$id/called" to at))
+        }
+    }
+
+    fun call(id: String) {
+        val t = turns.find { it.id == id && it.called == null } ?: return
         val at = now()
         t.called = at
         commit(mapOf("turns/$id/called" to at))
@@ -495,17 +525,6 @@ object TurnStore {
         setUndo("Letra $letter quitada") {
             if (letter !in letters) letters.add(i.coerceAtMost(letters.size), letter)
             commitLetters()
-        }
-    }
-
-    fun clearCalled() {
-        val gone = turns.filter { it.called != null }
-        if (gone.isEmpty()) return
-        turns.removeAll(gone)
-        commit(gone.associate { "turns/${it.id}" to null })
-        setUndo("Llamados limpiados") {
-            turns.addAll(gone)
-            commit(gone.associate { "turns/${it.id}" to turnMap(it) })
         }
     }
 
@@ -719,8 +738,19 @@ object TurnStore {
         resumen.remove(date)
         saveResumenLocal()
         officeRef?.child("resumen")?.child(date)?.removeValue()
-        if (date == day) updateTodaySummary()
-        emit()
+        if (date == day) { updateTodaySummary(); emit(); return }
+        // Recupera lo que la app había contado ese día (si se usó).
+        loadHistory(KEEP_LOCAL_DAYS) { days ->
+            val d = days.find { it.date == date }
+            val lv = d?.let { levelOf(it.turns, it.baseTotal, it.baseOk, it.baseAt) }
+            if (lv != null && lv.total > 0 && resumen[date] == null) {
+                val ds = DaySum(lv.total, lv.ok, "app")
+                resumen[date] = ds
+                saveResumenLocal()
+                officeRef?.child("resumen")?.child(date)?.setValue(sumMap(ds))
+            }
+            emit()
+        }
     }
 
     /** Resumen de un día: hoy usa lo más completo entre lo de la app y el reporte. */

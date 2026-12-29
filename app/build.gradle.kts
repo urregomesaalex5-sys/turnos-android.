@@ -17,8 +17,8 @@ android {
         applicationId = "com.hieloeterno.turnos"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "3.8"
+        versionCode = 12
+        versionName = "4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

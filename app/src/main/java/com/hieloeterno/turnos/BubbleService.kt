@@ -7,10 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
@@ -22,10 +21,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.OvershootInterpolator
-import android.widget.GridLayout
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import kotlin.math.abs
 
 /**
@@ -48,40 +45,34 @@ class BubbleService : Service() {
     private var panelLp: WindowManager.LayoutParams? = null
     /** Paneles que se están cerrando con animación (para quitarlos aunque se apague el servicio). */
     private val closing = mutableListOf<View>()
-    private var tab = 0 // 0 = generar, 1 = espera
-    private var lastMsg = "Toca una letra para sacar el siguiente turno."
+    private var tab = 0 // 0 = sacar, 1 = espera, 2 = calcular
+    private var bubbleRight = true
     private var estLetter: String? = null
-    private var clockView: TextView? = null
-    /** Reloj con segundero: solo corre mientras el panel está abierto. */
-    private val secTick = object : Runnable {
-        override fun run() {
-            val c = clockView ?: return
-            c.text = clock(TurnStore.now())
-            handler.postDelayed(this, 1000 - (TurnStore.now() % 1000))
-        }
-    }
 
     private val handler = Handler(Looper.getMainLooper())
+    /** Cada 5 s: tiempos al día y aviso si alguien llegó a 10 min o se venció. */
     private val tick = object : Runnable {
         override fun run() {
             TurnStore.checkDay()
+            Alerts.check(this@BubbleService)
             render()
-            handler.postDelayed(this, 15_000)
-        }
-    }
-    private val listener: () -> Unit = { render() }
-    /** Revisa cada 5 s si algún turno llegó a 12 min (vibra y hace latir la burbuja). */
-    private val alertTick = object : Runnable {
-        override fun run() {
-            if (Alerts.check(this@BubbleService) && panel != null) render() else renderBubble()
             handler.postDelayed(this, 5_000)
         }
     }
+    /** Reloj con segundero: solo corre mientras el panel está abierto. */
+    private val secTick = object : Runnable {
+        override fun run() {
+            val p = parts ?: return
+            p.clock.text = clock(TurnStore.now())
+            handler.postDelayed(this, 1000 - (TurnStore.now() % 1000))
+        }
+    }
+    private val listener: () -> Unit = { render() }
 
-    private val bubbleSize get() = dp(64)
+    private val bubbleSize get() = dp(66)
     /** Más alta en Navidad para que quepa el gorro. */
-    private val bubbleH get() = if (Theme.xmas) dp(86) else dp(64)
-    private val panelWidth get() = dp(292)
+    private val bubbleH get() = if (Theme.xmas) dp(84) else dp(66)
+    private val panelWidth get() = minOf(dp(320), screenW - dp(16))
     private val screenW get() = resources.displayMetrics.widthPixels
     private val screenH get() = resources.displayMetrics.heightPixels
 
@@ -95,9 +86,9 @@ class BubbleService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         createBubble()
         TurnStore.addListener(listener)
+        Theme.onChange = { restyle() }
         running = true
         handler.post(tick)
-        handler.postDelayed(alertTick, 5_000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -108,8 +99,32 @@ class BubbleService : Service() {
         return START_STICKY
     }
 
+    /** Al girar la tablet, la burbuja se queda pegada al borde y dentro de la pantalla. */
+    override fun onConfigurationChanged(c: Configuration) {
+        super.onConfigurationChanged(c)
+        val right = bubbleRight
+        val was = Theme.dark
+        Theme.load(this)
+        if (was != Theme.dark) restyle()
+        handler.post {
+            bubbleLp.x = if (right) screenW else 0
+            snapToEdge()
+        }
+    }
+
+    /** Cambió la apariencia (claro, oscuro o Navidad): se vuelve a dibujar todo. */
+    private fun restyle() {
+        val open = panel != null
+        closePanel()
+        bubbleLp.height = bubbleH
+        try { wm.updateViewLayout(bubble, bubbleLp) } catch (_: Exception) {}
+        bubble.invalidate()
+        if (open) openPanel()
+    }
+
     override fun onDestroy() {
         running = false
+        Theme.onChange = null
         handler.removeCallbacksAndMessages(null)
         TurnStore.removeListener(listener)
         closePanel()
@@ -194,9 +209,10 @@ class BubbleService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) snapToEdge() else { v.performClick(); togglePanel() }
+                    if (moved) snapToEdge() else { v.performClick(); v.tap(); togglePanel() }
                     true
                 }
+                MotionEvent.ACTION_CANCEL -> { if (moved) snapToEdge(); true }
                 else -> false
             }
         }
@@ -205,7 +221,8 @@ class BubbleService : Service() {
 
     /** Al soltarla, se pega al borde más cercano. */
     private fun snapToEdge() {
-        bubbleLp.x = if (bubbleLp.x + bubbleSize / 2 < screenW / 2) dp(8) else screenW - bubbleSize - dp(8)
+        bubbleRight = bubbleLp.x + bubbleSize / 2 >= screenW / 2
+        bubbleLp.x = if (bubbleRight) screenW - bubbleSize - dp(6) else dp(6)
         bubbleLp.y = bubbleLp.y.coerceIn(dp(24), (screenH - bubbleH - dp(24)).coerceAtLeast(dp(24)))
         wm.updateViewLayout(bubble, bubbleLp)
         positionPanel()
@@ -213,32 +230,103 @@ class BubbleService : Service() {
 
     private fun renderBubble() {
         val now = TurnStore.now()
-        val count = TurnStore.waiting.size
-        val warn = Alerts.warning(now).isNotEmpty()
-        val over = Alerts.overdue(now).isNotEmpty()
-        bubble.text = if (count == 0) (if (Theme.xmas) "★" else "+") else count.toString()
-        // Amarillo: a alguien le faltan 5 min. Rojo con borde oscuro: hay vencidos.
-        bubble.state = when { over -> 2; warn -> 1; else -> 0 }
+        val w = TurnStore.waiting
+        val first = w.firstOrNull()
+        bubble.text = if (first == null) "" else w.size.toString()
+        bubble.state = if (first == null) 0 else Alerts.stage(first, now)
+        bubble.progress = if (first == null) 0f else (now - first.created).toFloat() / TurnStore.LIMIT_MS
     }
 
     private fun togglePanel() {
         if (panel == null) openPanel() else closePanel(true)
     }
 
+    /** Todo lo que cambia dentro del panel; se crea una sola vez al abrirlo. */
+    private inner class Parts {
+        val clock = label("", 20f, Col.INK, SEMI)
+        val seg = Segment(this@BubbleService) { tab = it; render() }.apply { size = 14f }
+        val gen = column()
+        val wait = column()
+        val est = column()
+        val keys = KeyGrid(this@BubbleService, 3, true, { l -> Sound.play(this@BubbleService, false); TurnStore.generate(l) })
+        val msg = label("", 15f, Col.INK, SEMI)
+        val undo = btn("Deshacer", Color.TRANSPARENT, Col.WARN, 15f) { TurnStore.undo() }.apply { setPadding(dp(10), 0, dp(10), 0) }
+        val call = CallBar(this@BubbleService, true) {
+            TurnStore.waiting.firstOrNull()?.let { Sound.play(this@BubbleService, true); TurnStore.call(it.id) }
+        }
+        val pct = label("", 26f, Col.INK, BOLD)
+        val pctInfo = label("", 14f, Col.MUTE)
+        val bar = LevelBar(this@BubbleService, Col.LINE, Col.INK)
+        val scroll = MaxScroll(this@BubbleService).apply { isVerticalScrollBarEnabled = false }
+        val rows = column()
+        val empty = label("Nadie en espera.", 15f, Col.MUTE).apply { setPadding(dp(2), dp(10), 0, dp(10)) }
+        val list = SyncList<Turn, WaitRow>(rows, 6, { it.id },
+            { t -> WaitRow(this@BubbleService, true, { Sound.play(this@BubbleService, true); TurnStore.call(t.id) }, null) },
+            { v, t -> v.bind(t, TurnStore.now()) },
+            { id -> if (TurnStore.turns.any { it.id == id }) 1 else -1 })
+        val chips = ChipRow(this@BubbleService)
+        val tell = label("", 32f, Col.INK, BOLD)
+        val exact = label("", 15f, Col.INK, SEMI)
+        val detail = label("", 14f, Col.MUTE)
+    }
+    private var parts: Parts? = null
+
     private fun openPanel() {
-        val p = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = if (Theme.xmas) rounded(Col.PANEL, dp(20).toFloat(), dp(2), Theme.GOLD)
-                         else rounded(Col.PANEL, dp(20).toFloat(), dp(1), Col.LINE)
-            setPadding(dp(12), dp(if (Theme.xmas) 0 else 10), dp(12), dp(12))
+        val u = Parts()
+        parts = u
+        val p = column().apply {
+            background = rounded(Col.CARD, dp(24).toFloat(), dp(1), if (Theme.xmas) Theme.GOLD else Col.LINE)
             clipToOutline = true
         }
+        if (Theme.xmas) p.addView(FrameLayout(this).apply {
+            setBackgroundColor(Col.NIGHT)
+            addView(Garland(this@BubbleService), flp(MATCH, WRAP))
+        }, lp(MATCH, WRAP))
+        val body = column().apply { setPadding(dp(14), dp(8), dp(14), dp(14)) }
+        p.addView(body)
+
+        val head = row()
+        head.addView(u.clock, lp(0, WRAP, 1f))
+        head.addView(iconBtn(R.drawable.ic_open, "Abrir la app", Col.INK) {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            closePanel(true)
+        })
+        head.addView(iconBtn(R.drawable.ic_close, "Cerrar", Col.INK) { closePanel(true) })
+        body.addView(head)
+        body.addView(u.seg, lp(MATCH, WRAP).top(dp(4)))
+
+        // Sacar
+        u.gen.addView(u.keys)
+        val m = row().apply { minimumHeight = dp(48) }
+        m.addView(u.msg, lp(0, WRAP, 1f)); m.addView(u.undo)
+        u.gen.addView(m, lp(MATCH, WRAP).top(dp(4)))
+        // Espera
+        val pr = row()
+        pr.addView(u.pct); pr.addView(u.pctInfo, lp(0, WRAP, 1f).apply { marginStart = dp(10) })
+        u.wait.addView(pr); u.wait.addView(u.bar, lp(MATCH, WRAP).top(dp(4)))
+        u.wait.addView(u.empty)
+        u.scroll.addView(u.rows)
+        u.wait.addView(u.scroll, lp(MATCH, WRAP).top(dp(8)))
+        // Calcular
+        u.est.addView(u.chips)
+        u.est.addView(label("Dígale al cliente", 14f, Col.MUTE), lp(WRAP, WRAP).top(dp(14)))
+        u.est.addView(u.tell, lp(WRAP, WRAP).top(dp(2)))
+        u.est.addView(u.exact, lp(WRAP, WRAP).top(dp(8)))
+        u.est.addView(u.detail, lp(WRAP, WRAP).apply { topMargin = dp(2); bottomMargin = dp(8) })
+
+        for (v in listOf(u.gen, u.wait, u.est)) body.addView(v, lp(MATCH, WRAP).top(dp(10)))
+        body.addView(u.call, lp(MATCH, WRAP).top(dp(6)))
+
         val lp = overlayParams(panelWidth, WindowManager.LayoutParams.WRAP_CONTENT)
         panel = p
         panelLp = lp
-        wm.addView(p, lp)
-        positionPanel()
         render()
+        p.measure(View.MeasureSpec.makeMeasureSpec(panelWidth, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED)
+        place(p.measuredHeight)
+        wm.addView(p, lp)
+        // Si el panel crece (llegan turnos), se acomoda para no salirse de la pantalla
+        p.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot) handler.post { positionPanel() } }
+        handler.post(secTick)
         // El panel se abre creciendo desde la burbuja
         if (Theme.animationsOn(this)) {
             val onLeft = lp.x < bubbleLp.x
@@ -254,7 +342,7 @@ class BubbleService : Service() {
 
     private fun closePanel(animate: Boolean = false) {
         handler.removeCallbacks(secTick)
-        clockView = null
+        parts = null
         val p = panel
         panel = null
         panelLp = null
@@ -273,196 +361,63 @@ class BubbleService : Service() {
         try { wm.removeView(p) } catch (_: Exception) {}
     }
 
-    /** Pone el panel al lado de la burbuja, hacia el centro de la pantalla. */
+    /** Pone el panel al lado de la burbuja, hacia el centro y sin salirse de la pantalla. */
     private fun positionPanel() {
         val p = panel ?: return
+        place(p.height)
+        try { wm.updateViewLayout(p, panelLp) } catch (_: Exception) {}
+    }
+
+    private fun place(h: Int) {
         val lp = panelLp ?: return
         lp.x = if (bubbleLp.x + bubbleSize / 2 > screenW / 2)
-            (bubbleLp.x - panelWidth - dp(8)).coerceAtLeast(0)
+            (bubbleLp.x - panelWidth - dp(8)).coerceAtLeast(dp(8))
         else
-            (bubbleLp.x + bubbleSize + dp(8)).coerceAtMost((screenW - panelWidth).coerceAtLeast(0))
-        lp.y = bubbleLp.y.coerceAtMost(screenH - dp(460)).coerceAtLeast(dp(24))
-        try { wm.updateViewLayout(p, lp) } catch (_: Exception) {}
+            (bubbleLp.x + bubbleSize + dp(8)).coerceAtMost((screenW - panelWidth - dp(8)).coerceAtLeast(0))
+        lp.y = bubbleLp.y.coerceAtMost(screenH - h - dp(24)).coerceAtLeast(dp(8))
     }
 
     private fun render() {
         if (!::bubble.isInitialized) return
         renderBubble()
-        val p = panel ?: return
-        p.removeAllViews()
-        if (Theme.xmas) p.addView(Garland(this), lp(MATCH, WRAP).apply { bottomMargin = dp(2) })
+        val u = parts ?: return
         val now = TurnStore.now()
         val waiting = TurnStore.waiting
-        val late = TurnStore.lateCount(now)
-
-        // Encabezado: reloj con segundero, Abrir app y cerrar
-        val head = row()
-        val cv = label(clock(TurnStore.now()), 19f, Col.INK, true).apply {
-            fontFeatureSettings = "tnum"
-        }
-        clockView = cv
-        head.addView(cv, lp(0, WRAP, 1f))
-        handler.removeCallbacks(secTick)
-        handler.post(secTick)
-        head.addView(btn("Abrir app", Col.BG, Col.INK) {
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            closePanel(true)
-        }.apply { textSize = 13f })
-        head.addView(btn("×", Col.PANEL, Col.MUTE) { closePanel(true) }.apply { textSize = 22f })
-        p.addView(head)
-
-        // Pestañas
-        val tabs = row().apply { setPadding(0, dp(6), 0, dp(8)) }
-        val waitLabel = "Espera ${waiting.size}" + if (late > 0) " · $late!" else ""
-        tabs.addView(tabBtn("Generar", tab == 0) { tab = 0; render() }, lp(0, WRAP, 1f).apply { marginEnd = dp(4) })
-        tabs.addView(tabBtn(waitLabel, tab == 1) { tab = 1; render() }, lp(0, WRAP, 1.1f).apply { marginEnd = dp(4) })
-        tabs.addView(tabBtn("Calcular", tab == 2) { tab = 2; render() }, lp(0, WRAP, 1f))
-        p.addView(tabs)
-
+        u.seg.set(listOf("Sacar", if (waiting.isEmpty()) "Espera" else "Espera ${waiting.size}", "Calcular"), tab)
+        u.gen.visibility = if (tab == 0) View.VISIBLE else View.GONE
+        u.wait.visibility = if (tab == 1) View.VISIBLE else View.GONE
+        u.est.visibility = if (tab == 2) View.VISIBLE else View.GONE
+        u.call.visibility = if (tab != 2) View.VISIBLE else View.GONE
+        u.call.render(now)
         when (tab) {
-            0 -> renderGenerate(p)
-            1 -> renderWaiting(p, waiting, late, now)
-            else -> renderEstimate(p)
-        }
-        if (Theme.xmas) p.addView(label("❄  Felices fiestas  ❄", 12f, Theme.GREEN, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, 0)
-        }, lp(MATCH, WRAP))
-    }
-
-    private fun renderGenerate(p: LinearLayout) {
-        val grid = GridLayout(this).apply { columnCount = 3 }
-        for (l in TurnStore.letters) {
-            val busy = l in TurnStore.pending
-            val green = Theme.xmas && TurnStore.letters.indexOf(l) % 2 == 1
-            val b = btn(keyText(l, if (busy) "sacando…" else "sigue $l${TurnStore.next(l)}"),
-                if (green) Col.GREEN_SOFT else Col.RED_SOFT, if (green) Theme.GREEN else Col.BAD) {
-                if (l !in TurnStore.pending) {
-                    Sound.play(this, false)
-                    TurnStore.generate(l) { t ->
-                        lastMsg = "Último: ${t.code} · ${hm(t.created)}"
-                        render()
-                    }
+            0 -> {
+                u.keys.render()
+                u.msg.text = when {
+                    TurnStore.pending.isNotEmpty() -> "Sacando turno…"
+                    else -> TurnStore.undoLabel ?: "Toca una letra"
                 }
-            }.apply {
-                if (busy) alpha = 0.55f
-                if (Theme.xmas) background = rounded(if (green) Col.GREEN_SOFT else Col.RED_SOFT, dp(14).toFloat(), dp(2), Theme.GOLD)
-                textSize = 12f
-                setPadding(dp(2), dp(8), dp(2), dp(8))
+                u.msg.setTextColor(if (TurnStore.undoLabel == null) Col.MUTE else Col.INK)
+                u.undo.visibility = if (TurnStore.undoLabel == null) View.GONE else View.VISIBLE
             }
-            grid.addView(b, GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED, 1f),
-                GridLayout.spec(GridLayout.UNDEFINED, 1f)
-            ).apply {
-                width = 0
-                setMargins(dp(3), dp(3), dp(3), dp(3))
-            })
-        }
-        if (TurnStore.letters.isEmpty()) grid.addView(label("No hay letras. Añádelas en la app.", 14f, Col.MUTE))
-        p.addView(grid)
-        if (TurnStore.pending.isNotEmpty()) {
-            val r = row().apply { setPadding(dp(2), dp(8), 0, 0) }
-            r.addView(spinner())
-            r.addView(label("  Sacando turno… (la conexión está lenta)", 13f, Col.MUTE))
-            p.addView(r)
-        } else {
-            p.addView(label(lastMsg, 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, 0) })
-        }
-        TurnStore.undoLabel?.let { u ->
-            p.addView(btn("Deshacer: $u", Col.BG, Col.INK) { TurnStore.undo() }.apply { textSize = 13f },
-                lp(MATCH, WRAP).apply { topMargin = dp(8) })
-        }
-    }
-
-    private fun renderWaiting(p: LinearLayout, waiting: List<Turn>, late: Int, now: Long) {
-        // Nivel de servicio
-        val lv = TurnStore.level()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Col.BG, dp(14).toFloat())
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-        }
-        val top = row()
-        top.addView(label(pctText(lv.pct), 26f, levelColor(lv.pct), true), lp(0, WRAP, 1f))
-        top.addView(label("nivel de\nservicio", 12f, Col.MUTE))
-        box.addView(top)
-        val base = if (TurnStore.baseTotal > 0) " (incluye ${TurnStore.baseTotal} de antes)" else ""
-        box.addView(label("${lv.ok} de ${lv.total} a tiempo$base", 12f, Col.INK))
-        box.addView(label(levelDetail(lv), 12f, Col.MUTE))
-        box.addView(label(Goal.text(lv, Goal.get(this)), 12f, Col.INK, true).apply { setPadding(0, dp(4), 0, 0) })
-        p.addView(box, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
-        Alerts.banner(now)?.let { (txt, red) ->
-            p.addView(label(txt, 14f, if (red) Color.WHITE else Col.DARK_INK, true).apply {
-                background = rounded(if (red) Col.RED else Col.WARN, dp(12).toFloat())
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-            }, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
-        }
-
-        val sum = "${waiting.size} en espera · límite 15 min" + if (late > 0) " · $late pasados" else ""
-        p.addView(label(sum, 13f, if (late > 0) Col.BAD else Col.MUTE, late > 0).apply { setPadding(dp(2), 0, 0, dp(6)) })
-        if (waiting.isEmpty()) {
-            p.addView(label("Nadie esperando.", 14f, Col.MUTE).apply { setPadding(dp(2), dp(8), 0, dp(8)) })
-            return
-        }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (t in waiting) {
-            val w = now - t.created
-            val item = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, dp(6), 0, dp(6))
+            1 -> {
+                val lv = TurnStore.level()
+                val goal = Goal.get(this)
+                u.pct.countPct(lv.pct); u.pct.setTextColor(levelColor(lv.pct))
+                u.pctInfo.text = if (lv.total == 0) "nivel de servicio" else "${lv.ok} de ${lv.total} a tiempo"
+                u.bar.set(lv.pct, goal, levelFill(lv.pct))
+                u.empty.visibility = if (waiting.isEmpty()) View.VISIBLE else View.GONE
+                u.scroll.maxH = (screenH - dp(390)).coerceIn(dp(120), dp(330))
+                u.list.set(waiting)
             }
-            val r = row()
-            r.addView(label(t.code, 20f, Col.INK, true), lp(dp(64), WRAP))
-            val txt = hm(t.created) + " · " + (if (w > TurnStore.LIMIT_MS) "excedido " else "") + dur(w)
-            r.addView(label(txt, 13f, waitColor(w), w > TurnStore.LIMIT_MS), lp(0, WRAP, 1f))
-            r.addView(btn("Llamar", Col.RED, Color.WHITE) { Sound.play(this, true); TurnStore.call(t.id) }.apply {
-                textSize = 13f
-                minHeight = dp(38); minimumHeight = dp(38)
-            })
-            item.addView(r)
-            item.addView(waitBar(w), lp(MATCH, dp(6)).apply { topMargin = dp(4) })
-            list.addView(item)
+            else -> {
+                if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
+                val opts = listOf<String?>(null) + TurnStore.letters
+                u.chips.set(opts.map { (it ?: "Todas") to (it == estLetter) }) { i -> estLetter = opts[i]; render() }
+                val e = TurnStore.estimate(estLetter)
+                u.tell.text = "${e.tellLow} a ${e.tellHigh} min"
+                val (ex, det) = estimateLines(e)
+                u.exact.text = ex; u.detail.text = det
+            }
         }
-        val scroll = ScrollView(this)
-        scroll.addView(list)
-        val h = if (waiting.size > 4) dp(300) else WRAP
-        p.addView(scroll, lp(MATCH, h))
-    }
-
-    private fun renderEstimate(p: LinearLayout) {
-        p.addView(label("¿Qué letra le vas a dar?", 13f, Col.MUTE))
-        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        val chips = row().apply { setPadding(0, dp(4), 0, dp(6)) }
-        if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
-        for (opt in listOf<String?>(null) + TurnStore.letters) {
-            val on = opt == estLetter
-            chips.addView(btn(opt ?: "Todas", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
-                estLetter = opt; render()
-            }.apply { textSize = 13f; minHeight = dp(38); minimumHeight = dp(38) },
-                lp(WRAP, WRAP).apply { marginEnd = dp(4) })
-        }
-        hs.addView(chips)
-        p.addView(hs)
-        val e = TurnStore.estimate(estLetter)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(Col.RED_SOFT, dp(14).toFloat())
-            setPadding(dp(12), dp(8), dp(12), dp(10))
-        }
-        box.addView(label("Dígale al cliente", 12f, Col.BAD))
-        box.addView(label("${e.tellLow} a ${e.tellHigh} min", 28f, Col.BAD, true))
-        p.addView(box, lp(MATCH, WRAP))
-        val (ex, det) = estimateLines(e)
-        p.addView(label(ex, 15f, Col.INK, true).apply { setPadding(dp(2), dp(8), 0, 0) })
-        p.addView(label(det + if (!e.enoughData) "\nCon pocos datos se usa 10 min de base." else "", 12f, Col.MUTE)
-            .apply { setPadding(dp(2), dp(2), 0, 0) })
-    }
-
-    private fun tabBtn(text: String, on: Boolean, click: () -> Unit) =
-        btn(text, if (on) (if (Theme.xmas) Theme.GREEN else Col.INK) else Col.BG, if (on) Color.WHITE else Col.INK, click).apply { textSize = 13f }
-
-    private fun row() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
     }
 }

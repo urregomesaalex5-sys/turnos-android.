@@ -1,78 +1,113 @@
 package com.hieloeterno.turnos
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.RelativeSizeSpan
-import android.text.style.StyleSpan
-import android.annotation.SuppressLint
-import android.content.res.ColorStateList
+import android.graphics.drawable.RippleDrawable
+import android.text.InputType
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.OvershootInterpolator
-import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Colores de la app. Cambian solos entre modo claro y oscuro (Theme.dark). */
+/**
+ * Colores. Regla de la app: verde, amarillo y rojo SOLO hablan del tiempo de espera
+ * y del nivel de servicio. Todo lo demás es neutro, para que lo urgente salte a la vista.
+ */
 object Col {
-    /** El rojo de la marca: botones y burbuja (igual en claro y oscuro). */
-    val RED = Color.parseColor("#D62A1E")
-    /** Texto muy oscuro fijo (para sobre fondos amarillos o pasteles). */
-    val DARK_INK = Color.parseColor("#18191B")
+    private fun c(s: String) = Color.parseColor(s)
+    private fun pick(light: Int, dark: Int) = if (Theme.dark) dark else light
 
-    private val INK_L = Color.parseColor("#18191B");  private val INK_D = Color.parseColor("#ECECEF")
-    private val MUTE_L = Color.parseColor("#686B70"); private val MUTE_D = Color.parseColor("#A3A7AF")
-    private val BG_L = Color.parseColor("#F4F4F2");   private val BG_D = Color.parseColor("#121316")
-    private val CARD_D = Color.parseColor("#1E2025")
-    private val LINE_L = Color.parseColor("#E2E2DE"); private val LINE_D = Color.parseColor("#30343B")
-    private val EDGE_L = Color.parseColor("#ECECE8")
-    private val OK_L = Color.parseColor("#1F7A4A");   private val OK_D = Color.parseColor("#3DC27F")
-    private val WARN_L = Color.parseColor("#E09A00"); private val WARN_D = Color.parseColor("#F2B632")
-    private val BAD_D = Color.parseColor("#FF6A5E")
-    private val HEAD_D = Color.parseColor("#A8231A")
-    private val REDSOFT_L = Color.parseColor("#FDE9E7"); private val REDSOFT_D = Color.parseColor("#3A2321")
-    private val GREENSOFT_L = Color.parseColor("#E4F2E9"); private val GREENSOFT_D = Color.parseColor("#1F3A2B")
-    private val STRONG_D = Color.parseColor("#454952")
+    /** Rojo de la marca: ícono y burbuja. */
+    val RED = c("#D6281B")
+    val DARK_INK = c("#15171C")
+    /** Fondo nocturno del encabezado, igual en los dos modos. */
+    val NIGHT = c("#15181F")
+    val NIGHT_SOFT = c("#262B36")
+    val NIGHT_MUTE = c("#A9B0BE")
 
-    val INK get() = if (Theme.dark) INK_D else INK_L
-    val MUTE get() = if (Theme.dark) MUTE_D else MUTE_L
-    val BG get() = when { Theme.dark -> BG_D; Theme.xmas -> Theme.SNOW_BG; else -> BG_L }
-    val CARD get() = if (Theme.dark) CARD_D else Color.WHITE
-    val LINE get() = if (Theme.dark) LINE_D else LINE_L
-    /** Borde casi invisible de las tarjetas en modo claro (la sombra hace el resto). */
-    val EDGE get() = EDGE_L
-    val OK get() = if (Theme.dark) OK_D else OK_L
-    val WARN get() = if (Theme.dark) WARN_D else WARN_L
-    /** Rojo para texto y barras: más claro en oscuro para que se lea. */
-    val BAD get() = if (Theme.dark) BAD_D else RED
-    /** Fondo del encabezado y de la barra fija de arriba. */
-    val HEAD get() = if (Theme.dark) HEAD_D else RED
-    val RED_SOFT get() = if (Theme.dark) REDSOFT_D else REDSOFT_L
-    val GREEN_SOFT get() = if (Theme.dark) GREENSOFT_D else GREENSOFT_L
-    /** Fondo de los botones "fuertes" (antes negros): gris en oscuro. */
-    val BTN_STRONG get() = if (Theme.dark) STRONG_D else INK_L
-    /** Fondo del panel de la burbuja. */
-    val PANEL get() = if (Theme.dark) CARD_D else if (Theme.xmas) Theme.SNOW_BG else Color.WHITE
+    private val bgL = c("#EFF0F3"); private val bgD = c("#0D0F13")
+    private val cardD = c("#191C23")
+    private val fieldL = c("#E9EBEF"); private val fieldD = c("#262A33")
+    private val lineL = c("#DDE0E6"); private val lineD = c("#2D323D")
+    private val inkL = c("#15171C"); private val inkD = c("#F1F2F5")
+    private val muteL = c("#5B6170"); private val muteD = c("#A0A7B5")
+
+    val BG get() = pick(bgL, bgD)
+    val CARD get() = pick(Color.WHITE, cardD)
+    val FIELD get() = pick(fieldL, fieldD)
+    val LINE get() = pick(lineL, lineD)
+    val INK get() = pick(inkL, inkD)
+    val MUTE get() = pick(muteL, muteD)
+    /** Lo que va escrito encima de un fondo INK. */
+    val ON_INK get() = pick(Color.WHITE, inkL)
+
+    // Estados: versión para texto (contraste alto) y versión para rellenos.
+    private val okL = c("#17723F"); private val okD = c("#58D394")
+    private val warnL = c("#8F5A00"); private val warnD = c("#FFC74A")
+    private val badL = c("#BE1D12"); private val badD = c("#FF8A7E")
+    val OK get() = pick(okL, okD)
+    val WARN get() = pick(warnL, warnD)
+    val BAD get() = pick(badL, badD)
+    val OK_FILL get() = pick(c("#23A05F"), c("#3DBE7D"))
+    val OK2_FILL get() = pick(c("#8ACBA5"), c("#2A7D54"))
+    val WARN_FILL get() = c("#F5B324")
+    val BAD_FILL get() = pick(RED, c("#E5483B"))
+    val BAD_SOFT get() = pick(c("#FCE9E7"), c("#3A1F1E"))
+    val WARN_SOFT get() = pick(c("#FFF4D9"), c("#362B14"))
+    val OK_SOFT get() = pick(c("#E3F4EA"), c("#173226"))
 }
 
-private val fmt = SimpleDateFormat("h:mm a", Locale("es", "CO"))
-fun hm(t: Long): String = fmt.format(Date(t))
+/** Tipografía Barlow (inspirada en letreros y placas): se lee bien de lejos y de pie. */
+object Type {
+    private val cache = arrayOfNulls<Typeface>(4)
+    private val res = intArrayOf(R.font.barlow_regular, R.font.barlow_medium, R.font.barlow_semibold, R.font.barlow_bold)
+    fun get(ctx: Context, w: Int): Typeface = cache[w] ?: (try { ctx.resources.getFont(res[w]) } catch (e: Exception) {
+        if (w >= 2) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }).also { cache[w] = it }
+}
+const val REG = 0
+const val MED = 1
+const val SEMI = 2
+const val BOLD = 3
 
+private val esCO = Locale("es", "CO")
+private val fmt = SimpleDateFormat("h:mm", esCO)
+private val fmtA = SimpleDateFormat("a", Locale.US)
+fun hm(t: Long): String = fmt.format(Date(t)) + if (fmtA.format(Date(t)).startsWith("A", true)) " a. m." else " p. m."
+
+private val clockFmt = SimpleDateFormat("h:mm:ss", esCO)
+fun clock(t: Long): String = clockFmt.format(Date(t))
+
+fun hourText(h: Int) = when {
+    h == 0 -> "12 a. m."
+    h < 12 -> "$h a. m."
+    h == 12 -> "12 m."
+    else -> "${h - 12} p. m."
+}
+
+/** Minutos cumplidos (no se redondea hacia arriba: 14:50 son 14 min, todavía a tiempo). */
 fun dur(ms: Long): String {
-    val m = Math.round(ms / 60000.0).toInt()
+    val m = (ms.coerceAtLeast(0) / 60_000L).toInt()
     return when {
         m < 1 -> "<1 min"
         m < 60 -> "$m min"
@@ -80,12 +115,14 @@ fun dur(ms: Long): String {
     }
 }
 
-/** Verde < 10 min, amarillo 10–15, rojo desde 15. */
-fun waitColor(ms: Long): Int = when {
-    ms > TurnStore.LIMIT_MS -> Col.BAD
-    ms > TurnStore.LIMIT_MS * 2 / 3 -> Col.WARN
-    else -> Col.OK
+private fun byWait(ms: Long, ok: Int, warn: Int, bad: Int) = when {
+    ms > TurnStore.LIMIT_MS -> bad
+    ms >= Alerts.WARN_MS -> warn
+    else -> ok
 }
+/** Verde hasta 10 min, amarillo de 10 a 15, rojo desde que se vence. */
+fun waitColor(ms: Long): Int = byWait(ms, Col.OK, Col.WARN, Col.BAD)
+fun waitFill(ms: Long): Int = byWait(ms, Col.OK_FILL, Col.WARN_FILL, Col.BAD_FILL)
 
 /** Colores como en el reporte: verde desde 90 %, amarillo desde 60 %, rojo abajo. */
 fun levelColor(pct: Double?): Int = when {
@@ -94,13 +131,18 @@ fun levelColor(pct: Double?): Int = when {
     pct >= 60 -> Col.WARN
     else -> Col.BAD
 }
+fun levelFill(pct: Double?): Int = when {
+    pct == null -> Col.LINE
+    pct >= 90 -> Col.OK_FILL
+    pct >= 60 -> Col.WARN_FILL
+    else -> Col.BAD_FILL
+}
 
-fun pctText(pct: Double?): String = if (pct == null) "– %" else String.format(Locale("es", "CO"), "%.2f %%", pct)
+fun pctText(pct: Double?): String = if (pct == null) "– %" else String.format(esCO, "%.2f %%", pct)
 
-fun levelDetail(l: Level): String =
-    "≤5 min: ${l.upTo5} · 5–10: ${l.upTo10} · 10–15: ${l.upTo15} · +15: ${l.over15}"
-
-fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
+/** Ancho de la pantalla en dp. */
+val Context.widthDp: Int get() = resources.configuration.screenWidthDp
 
 fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0): GradientDrawable =
     GradientDrawable().apply {
@@ -109,21 +151,178 @@ fun rounded(color: Int, radius: Float, stroke: Int = 0, strokeColor: Int = 0): G
         if (stroke > 0) setStroke(stroke, strokeColor)
     }
 
-/** Tarjeta suave: esquinas redondas y sombra leve (en claro) o borde fino (en oscuro). */
-fun View.soft(radiusDp: Int = 16, fill: Int = Col.CARD) {
-    val r = context.dp(radiusDp).toFloat()
-    background = rounded(fill, r, context.dp(1), if (Theme.dark) Col.LINE else Col.EDGE)
-    elevation = if (Theme.dark) 0f else context.dp(3).toFloat()
+/** Fondo con onda al tocar. */
+fun Context.touch(color: Int, radiusDp: Int, stroke: Int = 0, strokeColor: Int = 0): Drawable {
+    val r = dp(radiusDp).toFloat()
+    val wave = if (Color.luminance(color) > 0.4f || Color.alpha(color) < 40 && !Theme.dark) Color.argb(36, 0, 0, 0) else Color.argb(50, 255, 255, 255)
+    return RippleDrawable(ColorStateList.valueOf(wave), rounded(color, r, stroke, strokeColor), rounded(Color.WHITE, r))
 }
 
-/** En modo oscuro, que los campos de texto se lean (la app usa el tema claro de Android). */
-fun EditText.styled(): EditText {
-    if (Theme.dark) {
-        setTextColor(Col.INK)
-        setHintTextColor(Col.MUTE)
-        backgroundTintList = ColorStateList.valueOf(Col.MUTE)
+/** Tarjeta: plana, sin sombra; se separa del fondo por color. */
+fun View.soft(radiusDp: Int = 20, fill: Int = Col.CARD) {
+    background = rounded(fill, context.dp(radiusDp).toFloat())
+}
+
+fun Context.column(pad: Int = 0): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    if (pad > 0) setPadding(dp(pad), dp(pad), dp(pad), dp(pad))
+}
+fun Context.row(): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+}
+
+/** Tarjeta con título. */
+fun Context.cardBox(title: String, help: String? = null): LinearLayout = column(18).apply {
+    soft()
+    addView(label(title, 18f, Col.INK, SEMI))
+    if (help != null) addView(label(help, 14f, Col.MUTE).apply { setPadding(0, dp(3), 0, 0) })
+}
+
+fun Context.label(text: CharSequence, size: Float, color: Int = Col.INK, weight: Int = REG): TextView =
+    TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        typeface = Type.get(context, weight)
+        // Números del mismo ancho: los tiempos no "bailan" al cambiar.
+        fontFeatureSettings = "tnum"
+        includeFontPadding = false
+        if (size <= 16f) setLineSpacing(0f, 1.18f)
     }
-    return this
+
+fun Context.icon(res: Int, color: Int, sizeDp: Int = 22): ImageView = ImageView(this).apply {
+    setImageResource(res)
+    imageTintList = ColorStateList.valueOf(color)
+    layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+}
+
+/** Botón redondo de solo ícono, con zona de toque de 48 dp. */
+fun Context.iconBtn(res: Int, desc: String, color: Int = Col.MUTE, bg: Int = Color.TRANSPARENT, onClick: () -> Unit): ImageView =
+    ImageView(this).apply {
+        setImageResource(res)
+        imageTintList = ColorStateList.valueOf(color)
+        scaleType = ImageView.ScaleType.CENTER
+        contentDescription = desc
+        background = context.touch(bg, 24)
+        layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+        pressFeedback(this)
+        setOnClickListener { it.tap(); onClick() }
+    }
+
+fun View.tap() { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
+
+fun Context.btn(text: CharSequence, bg: Int, fg: Int, size: Float = 16f, onClick: () -> Unit): Button =
+    Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setTextColor(fg)
+        textSize = size
+        typeface = Type.get(context, SEMI)
+        letterSpacing = 0f
+        fontFeatureSettings = "tnum"
+        includeFontPadding = false
+        background = context.touch(bg, 14)
+        minWidth = 0; minimumWidth = 0
+        minHeight = dp(48); minimumHeight = dp(48)
+        setPadding(dp(18), 0, dp(18), 0)
+        stateListAnimator = null
+        pressFeedback(this)
+        setOnClickListener { it.tap(); onClick() }
+    }
+
+/** Botón principal, secundario y opción que se prende o apaga. */
+fun Context.mainBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.INK, Col.ON_INK, onClick = onClick)
+fun Context.softBtn(text: CharSequence, onClick: () -> Unit) = btn(text, Col.FIELD, Col.INK, onClick = onClick)
+fun Context.chip(text: CharSequence, on: Boolean, onClick: () -> Unit) =
+    btn(text, if (on) Col.INK else Col.FIELD, if (on) Col.ON_INK else Col.INK, 15f, onClick).apply {
+        setPadding(dp(16), 0, dp(16), 0)
+        isSelected = on
+    }
+
+/** Al tocar, el botón se hunde un poco; al soltar vuelve. */
+@SuppressLint("ClickableViewAccessibility")
+fun pressFeedback(v: View, depth: Float = 0.96f) {
+    v.setOnTouchListener { view, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> view.animate().scaleX(depth).scaleY(depth).setDuration(60).start()
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f)
+                .setInterpolator(OvershootInterpolator(2f)).setDuration(200).start()
+        }
+        false
+    }
+}
+
+/** Selector de una sola opción (Auto · Claro · Oscuro, metas, pestañas). */
+class Segment(ctx: Context, private val onPick: (Int) -> Unit) : LinearLayout(ctx) {
+    private var options: List<String> = emptyList()
+    private var sel = -1
+    var size = 15f
+    init {
+        orientation = HORIZONTAL
+        background = rounded(Col.FIELD, ctx.dp(14).toFloat())
+        setPadding(ctx.dp(4), ctx.dp(4), ctx.dp(4), ctx.dp(4))
+    }
+    fun set(opts: List<String>, selected: Int) {
+        if (opts.size != options.size) {
+            removeAllViews()
+            opts.forEachIndexed { i, _ ->
+                addView(TextView(context).apply {
+                    gravity = Gravity.CENTER
+                    textSize = size
+                    fontFeatureSettings = "tnum"
+                    includeFontPadding = false
+                    maxLines = 1
+                    minHeight = context.dp(42)
+                    setPadding(context.dp(4), 0, context.dp(4), 0)
+                    setOnClickListener { it.tap(); onPick(i) }
+                }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            }
+            sel = -1
+        }
+        opts.forEachIndexed { i, s ->
+            val tv = getChildAt(i) as TextView
+            if (tv.text != s) tv.text = s
+            if (sel != selected) {
+                val on = i == selected
+                tv.isSelected = on
+                tv.typeface = Type.get(context, if (on) SEMI else MED)
+                tv.setTextColor(if (on) Col.ON_INK else Col.INK)
+                tv.background = context.touch(if (on) Col.INK else Color.TRANSPARENT, 11)
+            }
+        }
+        options = opts
+        sel = selected
+    }
+}
+
+/** Fila de opciones que se puede correr de lado. */
+class ChipRow(ctx: Context) : HorizontalScrollView(ctx) {
+    private val box = ctx.row()
+    private var key: Any? = null
+    init { isHorizontalScrollBarEnabled = false; addView(box); clipToPadding = false }
+    fun set(items: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
+        if (key == items) return
+        key = items
+        box.removeAllViews()
+        items.forEachIndexed { i, (t, on) ->
+            box.addView(context.chip(t, on) { onPick(i) }, lp(WRAP, WRAP).apply { marginEnd = context.dp(8) })
+        }
+    }
+}
+
+/** Campo de texto con fondo suave. */
+fun Context.field(hint: String, type: Int = InputType.TYPE_CLASS_NUMBER): EditText = EditText(this).apply {
+    this.hint = hint
+    inputType = type
+    textSize = 17f
+    typeface = Type.get(context, MED)
+    setTextColor(Col.INK)
+    setHintTextColor(Col.MUTE)
+    background = rounded(Col.FIELD, dp(14).toFloat())
+    minHeight = dp(48); minimumHeight = dp(48)
+    setPadding(dp(14), 0, dp(14), 0)
+    isSingleLine = true
 }
 
 /** Ventanas de aviso en claro u oscuro, según el modo de la app. */
@@ -133,108 +332,40 @@ fun Context.dialog(): AlertDialog.Builder = AlertDialog.Builder(
     else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
 )
 
-/** Lista desplegable con los colores de la app. */
-class SpinAdapter(ctx: Context, items: List<String>) :
-    ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, items) {
-    init { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-        (super.getView(position, convertView, parent) as TextView).apply { setTextColor(Col.INK) }
-    override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-        (super.getDropDownView(position, convertView, parent) as TextView).apply {
-            setTextColor(Col.INK)
-            setBackgroundColor(Col.CARD)
-        }
-}
-
-fun Context.btn(text: CharSequence, bg: Int, fg: Int, onClick: () -> Unit): Button =
-    Button(this).apply {
-        this.text = text
-        isAllCaps = false
-        setTextColor(fg)
-        textSize = 15f
-        typeface = Typeface.DEFAULT_BOLD
-        background = rounded(if (bg == Col.INK) Col.BTN_STRONG else bg, dp(12).toFloat())
-        minWidth = 0; minimumWidth = 0
-        minHeight = dp(44); minimumHeight = dp(44)
-        setPadding(dp(14), 0, dp(14), 0)
-        stateListAnimator = null
-        pressFeedback(this)
-        setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            onClick()
-        }
-    }
-
-/** Al tocar: el botón se hunde y se oscurece un poco; al soltar vuelve con rebote. */
-@SuppressLint("ClickableViewAccessibility")
-fun pressFeedback(v: View) {
-    v.setOnTouchListener { view, e ->
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.92f).scaleY(0.92f).alpha(0.75f)
-                .setDuration(70).start()
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                .setInterpolator(OvershootInterpolator(3f)).setDuration(220).start()
-        }
-        false
-    }
-}
-
 /** Un circulito que gira, para "cargando". */
-fun Context.spinner(sizeDp: Int = 18, color: Int = Col.RED): ProgressBar =
-    ProgressBar(this).apply {
-        isIndeterminate = true
-        indeterminateTintList = ColorStateList.valueOf(color)
-        layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
-    }
+fun Context.spinner(sizeDp: Int = 18, color: Int = Col.INK): ProgressBar = ProgressBar(this).apply {
+    isIndeterminate = true
+    indeterminateTintList = ColorStateList.valueOf(color)
+    layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
+}
 
-private val clockFmt = SimpleDateFormat("h:mm:ss a", Locale("es", "CO"))
-fun clock(t: Long): String = clockFmt.format(Date(t))
+/** Lista que se puede bajar, pero que nunca crece más de [maxH] píxeles. */
+class MaxScroll(ctx: Context) : ScrollView(ctx) {
+    var maxH = Int.MAX_VALUE
+    override fun onMeasure(w: Int, h: Int) {
+        val own = if (MeasureSpec.getMode(h) == MeasureSpec.UNSPECIFIED) Int.MAX_VALUE else MeasureSpec.getSize(h)
+        super.onMeasure(w, MeasureSpec.makeMeasureSpec(minOf(own, maxH), MeasureSpec.AT_MOST))
+    }
+}
 
 /** Texto corto del cálculo de espera. */
 fun estimateLines(e: Estimate): Pair<String, String> {
     val exact = when {
-        e.exactMin != null -> "Exacto: ~${e.exactMin} min"
-        e.recentAvgMin != null -> "Exacto: ~${e.recentAvgMin} min (por la espera reciente)"
-        else -> "Exacto: aún no hay datos de hoy"
+        e.exactMin != null -> "Cálculo exacto: ${e.exactMin} min"
+        e.recentAvgMin != null -> "Cálculo exacto: ${e.recentAvgMin} min, por la espera reciente"
+        else -> "Todavía no hay datos de hoy; se parte de 10 min"
     }
     val detail = buildString {
-        append(if (e.ahead == 1) "1 turno delante" else "${e.ahead} turnos delante")
-        e.intervalMin?.let { append(" · se llama uno cada ${String.format(Locale("es", "CO"), "%.1f", it)} min") }
+        append(when (e.ahead) { 0 -> "Nadie adelante"; 1 -> "1 turno adelante"; else -> "${e.ahead} turnos adelante" })
+        e.intervalMin?.let { append(" · se llama uno cada ${String.format(esCO, "%.1f", it)} min") }
         e.recentAvgMin?.let { append(" · espera reciente ${it} min") }
     }
     return Pair(exact, detail)
 }
 
-fun Context.label(text: CharSequence, size: Float, color: Int = Col.INK, bold: Boolean = false): TextView =
-    TextView(this).apply {
-        this.text = text
-        textSize = size
-        setTextColor(color)
-        if (bold) typeface = Typeface.DEFAULT_BOLD
-    }
-
-/** Texto de tecla: letra grande arriba y una línea pequeña abajo. */
-fun keyText(letter: String, small: String): CharSequence {
-    val s = SpannableString("$letter\n$small")
-    s.setSpan(RelativeSizeSpan(2.2f), 0, letter.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    s.setSpan(StyleSpan(Typeface.BOLD), 0, letter.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    s.setSpan(RelativeSizeSpan(0.8f), letter.length + 1, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    return s
-}
-
-/** Barra que se llena hasta el límite de 15 minutos. */
-fun Context.waitBar(ms: Long): LinearLayout {
-    val p = (ms.toFloat() / TurnStore.LIMIT_MS).coerceIn(0.02f, 1f)
-    return LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        weightSum = 1f
-        background = rounded(Col.LINE, dp(3).toFloat())
-        addView(View(context).apply {
-            background = rounded(waitColor(ms), dp(3).toFloat())
-        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, p))
-    }
-}
-
 fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
+fun flp(w: Int, h: Int, g: Int = Gravity.TOP or Gravity.START) = FrameLayout.LayoutParams(w, h, g)
+fun ViewGroup.MarginLayoutParams.top(px: Int) = apply { topMargin = px }
+fun LinearLayout.gap(h: Int) = addView(View(context), lp(1, context.dp(h)))
 const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
 const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT

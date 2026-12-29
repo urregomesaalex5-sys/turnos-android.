@@ -6,7 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.drawable.GradientDrawable
+import android.graphics.RectF
 import android.provider.Settings
 import android.view.View
 import java.util.Calendar
@@ -25,10 +25,9 @@ object Theme {
     var dark = false
         private set
 
-    val GREEN = Color.parseColor("#1E6B43")
-    val GREEN_SOFT = Color.parseColor("#E4F2E9")
-    val GOLD = Color.parseColor("#D9A21B")
-    val SNOW_BG = Color.parseColor("#FBF8F3")
+    val GOLD = Color.parseColor("#E8B94A")
+    /** La burbuja se entera aquí cuando cambia la apariencia. */
+    var onChange: (() -> Unit)? = null
 
     fun load(ctx: Context) {
         val sp = ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE)
@@ -51,18 +50,17 @@ object Theme {
     fun setDarkMode(ctx: Context, mode: String) {
         ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).edit().putString(KEY_DARK, mode).apply()
         load(ctx)
+        onChange?.invoke()
     }
 
     /** Botón rápido de la luna: pasa de claro a oscuro y viceversa. */
     fun flipDark(ctx: Context) = setDarkMode(ctx, if (dark) "off" else "on")
 
-    /** Botón de ajustes: automático → oscuro → claro. */
-    fun cycleDark(ctx: Context) = setDarkMode(ctx, when (darkMode(ctx)) { "auto" -> "on"; "on" -> "off"; else -> "auto" })
-
     fun toggle(ctx: Context) {
         val next = if (xmas) "off" else "on"
         ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE).edit().putString(KEY, next).apply()
         load(ctx)
+        onChange?.invoke()
     }
 
     private fun season(): Boolean {
@@ -76,23 +74,6 @@ object Theme {
     fun animationsOn(ctx: Context): Boolean = try {
         Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
     } catch (e: Exception) { true }
-
-    /** Burbuja como bola de árbol: rojo con brillo y borde dorado. */
-    fun ornament(ctx: Context, color: Int = Col.RED): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        gradientType = GradientDrawable.RADIAL_GRADIENT
-        gradientRadius = ctx.dp(42).toFloat()
-        setGradientCenter(0.35f, 0.3f)
-        colors = intArrayOf(lighten(color), color, darken(color))
-        setStroke(ctx.dp(3), GOLD)
-    }
-
-    private fun lighten(c: Int) = Color.rgb(
-        (Color.red(c) + (255 - Color.red(c)) * 0.45).toInt(),
-        (Color.green(c) + (255 - Color.green(c)) * 0.45).toInt(),
-        (Color.blue(c) + (255 - Color.blue(c)) * 0.45).toInt()
-    )
-    private fun darken(c: Int) = Color.rgb((Color.red(c) * 0.6).toInt(), (Color.green(c) * 0.6).toInt(), (Color.blue(c) * 0.6).toInt())
 }
 
 /** Nieve que cae despacio (va encima del encabezado rojo; no recibe toques). */
@@ -143,7 +124,7 @@ class SnowView(ctx: Context) : View(ctx) {
 class Garland(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val wire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2F4A36"); style = Paint.Style.STROKE; strokeWidth = 2f * d
+        color = Color.parseColor("#56705E"); style = Paint.Style.STROKE; strokeWidth = 2f * d
     }
     private val bulb = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -191,93 +172,95 @@ class Garland(ctx: Context) : View(ctx) {
 }
 
 /**
- * La burbuja flotante dibujada a mano: círculo con el número de turnos y,
- * en Navidad, bola de árbol con gorro de Papá Noel.
- * state: 0 = normal, 1 = a alguien le faltan 5 min, 2 = hay vencidos.
+ * La burbuja flotante: bola roja con el número de turnos en espera. El anillo de afuera
+ * se va llenando con lo que lleva esperando el más antiguo (verde, amarillo, rojo).
+ * state: 0 = normal, 1 = a alguien le faltan 5 min, 2 = hay vencidos (bola blanca, número rojo).
  */
 class BubbleView(ctx: Context) : View(ctx) {
-    var text = "+"
-        set(v) { if (field != v) { field = v; invalidate() } }
+    var text = ""
+        set(v) { if (field != v) { field = v; invalidate(); contentDescription = "Turnos: $v en espera" } }
     var state = 0
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /** Espera del más antiguo contra los 15 min (0 a 1). */
+    var progress = 0f
         set(v) { if (field != v) { field = v; invalidate() } }
 
     private val d = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 90 }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val shine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 80 }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER; isFakeBoldText = true; textSize = 22 * resources.displayMetrics.density
+        textAlign = Paint.Align.CENTER; textSize = 25 * d; typeface = Type.get(ctx, BOLD)
     }
+    private val plus = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeWidth = 3.2f * d; color = Color.WHITE }
     private val hatRed = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D32F2F") }
     private val hatShade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#9A1B1B") }
     private val fur = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val furEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DADADA"); style = Paint.Style.STROKE; strokeWidth = 1.2f * resources.displayMetrics.density }
+    private val furEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#D5D8DE"); style = Paint.Style.STROKE; strokeWidth = 1f * d }
 
     override fun onDraw(c: Canvas) {
         val xmas = Theme.xmas
-        val r = 27 * d
+        val outer = 31 * d
+        val r = 25 * d
         val cx = width / 2f
-        val cy = height - r - 4 * d
-        val base = when (state) { 1 -> Col.WARN; else -> Col.RED }
+        val cy = height - outer - 1 * d
 
-        // Bola / círculo
-        if (xmas && state != 2) {
-            fill.shader = android.graphics.RadialGradient(
-                cx - r * 0.35f, cy - r * 0.4f, r * 1.5f,
-                intArrayOf(mix(base, Color.WHITE, 0.45f), base, mix(base, Color.BLACK, 0.4f)),
-                floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP
-            )
-        } else {
-            fill.shader = null; fill.color = base
-        }
+        // Aro oscuro de base: hace que la burbuja se vea sobre cualquier app
+        fill.color = Col.NIGHT
+        c.drawCircle(cx, cy, outer, fill)
+        fill.color = if (state == 2) Color.WHITE else Col.RED
         c.drawCircle(cx, cy, r, fill)
-        stroke.strokeWidth = (if (state == 2) 5f else if (xmas) 3f else 2f) * d
-        stroke.color = when { state == 2 -> Col.DARK_INK; xmas -> Theme.GOLD; else -> Color.WHITE }
-        c.drawCircle(cx, cy, r - stroke.strokeWidth / 2, stroke)
-        if (xmas && state != 2) c.drawOval(cx - r * 0.55f, cy - r * 0.72f, cx - r * 0.05f, cy - r * 0.38f, shine)
+        if (state != 2) c.drawOval(cx - r * 0.6f, cy - r * 0.76f, cx - r * 0.1f, cy - r * 0.44f, shine)
 
-        // Número
-        txt.color = if (state == 1) Col.DARK_INK else Color.WHITE
-        val ty = cy + (if (xmas) 6 * d else 0f) - (txt.descent() + txt.ascent()) / 2
-        c.drawText(text, cx, ty, txt)
-
-        // Gorro de Papá Noel, un poco inclinado
-        if (xmas) {
-            c.save()
-            c.rotate(-14f, cx, cy - r * 0.55f)
-            val bandY = cy - r * 0.62f
-            val left = cx - r * 0.82f
-            val right = cx + r * 0.78f
-            val tipX = cx + r * 1.05f
-            val tipY = cy - r * 1.55f
-            val hat = Path().apply {
-                moveTo(left, bandY)
-                cubicTo(left + r * 0.1f, bandY - r * 1.1f, cx + r * 0.2f, bandY - r * 1.35f, tipX, tipY)
-                cubicTo(cx + r * 0.75f, bandY - r * 0.7f, right, bandY - r * 0.4f, right, bandY)
-                close()
-            }
-            c.drawPath(hat, hatRed)
-            val shade = Path().apply {
-                moveTo(cx + r * 0.25f, bandY)
-                cubicTo(cx + r * 0.45f, bandY - r * 0.6f, cx + r * 0.75f, bandY - r * 0.95f, tipX, tipY)
-                cubicTo(cx + r * 0.75f, bandY - r * 0.7f, right, bandY - r * 0.4f, right, bandY)
-                close()
-            }
-            c.drawPath(shade, hatShade)
-            // Borde de piel blanca
-            val band = android.graphics.RectF(left - r * 0.12f, bandY - r * 0.2f, right + r * 0.12f, bandY + r * 0.2f)
-            c.drawRoundRect(band, r * 0.2f, r * 0.2f, fur)
-            c.drawRoundRect(band, r * 0.2f, r * 0.2f, furEdge)
-            // Pompón
-            c.drawCircle(tipX, tipY, r * 0.2f, fur)
-            c.drawCircle(tipX, tipY, r * 0.2f, furEdge)
-            c.restore()
+        // Anillo de espera
+        ring.strokeWidth = 3.6f * d
+        val rr = (outer + r) / 2
+        ring.color = if (xmas && text.isEmpty()) Theme.GOLD else Color.argb(60, 255, 255, 255)
+        c.drawCircle(cx, cy, rr, ring)
+        if (text.isNotEmpty()) {
+            ring.color = when (state) { 2 -> Color.parseColor("#FF5B4C"); 1 -> Color.parseColor("#FFC74A"); else -> Color.parseColor("#58D394") }
+            c.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), -90f, 360f * progress.coerceIn(0.02f, 1f), false, ring)
         }
+
+        // Número (o un + cuando no hay nadie)
+        if (text.isEmpty()) {
+            val a = 8 * d
+            val y = cy + if (xmas) 4 * d else 0f
+            c.drawLine(cx - a, y, cx + a, y, plus); c.drawLine(cx, y - a, cx, y + a, plus)
+        } else {
+            txt.color = if (state == 2) Col.RED else Color.WHITE
+            c.drawText(text, cx, cy + (if (xmas) 4 * d else 0f) - (txt.descent() + txt.ascent()) / 2, txt)
+        }
+
+        if (xmas) drawHat(c, cx, cy, outer)
     }
 
-    private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
-        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
-        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
-        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
-    )
+    /** Gorro de Papá Noel, un poco inclinado. */
+    private fun drawHat(c: Canvas, cx: Float, cy: Float, r: Float) {
+        c.save()
+        c.rotate(-14f, cx, cy - r * 0.55f)
+        val bandY = cy - r * 0.76f
+        val left = cx - r * 0.66f
+        val right = cx + r * 0.62f
+        val tipX = cx + r * 0.88f
+        val tipY = cy - r * 1.42f
+        c.drawPath(Path().apply {
+            moveTo(left, bandY)
+            cubicTo(left + r * 0.1f, bandY - r * 0.85f, cx + r * 0.2f, bandY - r * 1.05f, tipX, tipY)
+            cubicTo(cx + r * 0.62f, bandY - r * 0.5f, right, bandY - r * 0.3f, right, bandY)
+            close()
+        }, hatRed)
+        c.drawPath(Path().apply {
+            moveTo(cx + r * 0.2f, bandY)
+            cubicTo(cx + r * 0.36f, bandY - r * 0.45f, cx + r * 0.6f, bandY - r * 0.7f, tipX, tipY)
+            cubicTo(cx + r * 0.62f, bandY - r * 0.5f, right, bandY - r * 0.3f, right, bandY)
+            close()
+        }, hatShade)
+        val band = RectF(left - r * 0.1f, bandY - r * 0.15f, right + r * 0.1f, bandY + r * 0.15f)
+        c.drawRoundRect(band, r * 0.15f, r * 0.15f, fur)
+        c.drawRoundRect(band, r * 0.15f, r * 0.15f, furEdge)
+        c.drawCircle(tipX, tipY, r * 0.16f, fur)
+        c.drawCircle(tipX, tipY, r * 0.16f, furEdge)
+        c.restore()
+    }
 }

@@ -12,7 +12,6 @@ import android.media.ToneGenerator
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import java.util.WeakHashMap
@@ -30,18 +29,6 @@ fun View.enter(fromX: Float = 0f, fromY: Float = 0f, delay: Long = 0L) {
     animate().alpha(1f).translationX(0f).translationY(0f)
         .setStartDelay(delay).setDuration(300)
         .setInterpolator(DecelerateInterpolator(1.8f)).start()
-}
-
-/** Duración de la salida de un turno (el cambio real se hace justo después). */
-const val EXIT_MS = 190L
-
-/** El turno sale deslizándose hacia un lado y se desvanece. */
-fun View.exit(toRight: Boolean) {
-    if (!Theme.animationsOn(context)) return
-    val dist = width.toFloat().coerceAtLeast(1f)
-    animate().translationX(if (toRight) dist else -dist).alpha(0f)
-        .setStartDelay(0).setDuration(EXIT_MS)
-        .setInterpolator(AccelerateInterpolator()).start()
 }
 
 private val counters = WeakHashMap<TextView, ValueAnimator>()

@@ -77,7 +77,7 @@ object Alerts {
             val first = yellow.first()
             val left = ((TurnStore.LIMIT_MS - (now - first.created)) / 60_000L + 1).coerceIn(1, 5)
             val more = if (yellow.size > 1) " (y ${yellow.size - 1} más)" else ""
-            return Pair("A ${first.code} le faltan $left min para vencerse$more", false)
+            return Pair((if (left == 1L) "A ${first.code} le falta 1 min$more" else "A ${first.code} le faltan $left min$more"), false)
         }
         return null
     }
@@ -101,22 +101,22 @@ object Goal {
         val g = goal / 100.0
         val ok = level.ok
         val total = level.total
-        if (total == 0) return "Meta $goal %: todavía no hay turnos llamados."
+        if (total == 0) return "Todavía no hay turnos llamados."
         val pct = ok * 100.0 / total
         return if (pct + 1e-9 >= goal) {
             // ok / (total + m) >= g  →  m <= ok/g − total
             val m = floor(ok / g - total + 1e-9).toInt()
             when {
-                goal == 100 -> "Meta 100 %: vas perfecto, ningún turno puede pasar de 15 min."
-                m <= 0 -> "Meta $goal %: vas justo; el próximo turno tarde te baja de la meta."
-                m == 1 -> "Meta $goal %: puedes tener 1 turno tarde y seguir en la meta."
-                else -> "Meta $goal %: puedes tener hasta $m turnos tarde y seguir en la meta."
+                goal == 100 -> "Vas perfecto: ningún turno puede pasar de 15 min."
+                m <= 0 -> "Vas justo: el próximo vencido te baja de $goal %."
+                m == 1 -> "Cumples el $goal % y aguantas 1 vencido más."
+                else -> "Cumples el $goal % y aguantas $m vencidos más."
             }
         } else {
-            if (goal >= 100) return "Meta 100 %: ya no se puede llegar hoy."
+            if (goal >= 100) return "Hoy ya no se puede llegar a 100 %."
             // (ok + n) / (total + n) >= g  →  n >= (g·total − ok) / (1 − g)
             val n = ceil((g * total - ok) / (1 - g) - 1e-9).toInt().coerceAtLeast(1)
-            "Meta $goal %: faltan $n turnos seguidos a tiempo para llegar."
+            (if (n == 1) "Falta 1 turno a tiempo para llegar a $goal %." else "Faltan $n turnos seguidos a tiempo para llegar a $goal %.")
         }
     }
 }
@@ -222,12 +222,6 @@ object Summary {
     }
 
     private fun pctShort(p: Double?) = if (p == null) "–" else "${Math.round(p)} %"
-    private fun hourText(h: Int) = when {
-        h == 0 -> "12 a. m."
-        h < 12 -> "$h a. m."
-        h == 12 -> "12 m."
-        else -> "${h - 12} p. m."
-    }
 }
 
 fun todayData(): DayData =

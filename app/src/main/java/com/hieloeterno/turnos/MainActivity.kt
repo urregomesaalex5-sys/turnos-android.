@@ -7,113 +7,89 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.widget.Button
-import android.widget.EditText
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
-import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 
+/** Una pestaña de la app. */
+abstract class Pane(val a: MainActivity) {
+    abstract val view: View
+    abstract fun render()
+    /** Espacio que ocupa arriba la barra de estado del celular. */
+    open fun insets(top: Int) {}
+    open fun shown() {}
+}
+
+/**
+ * La app: cuatro pestañas (Turnos, Nivel, Historial, Ajustes).
+ * En celular van abajo; en tablet, en una barra a la izquierda.
+ */
 class MainActivity : Activity() {
 
+    companion object {
+        /** Se conserva al girar la pantalla o cambiar la apariencia. */
+        private var tab = 0
+    }
+
     private val handler = Handler(Looper.getMainLooper())
+    private val listener: () -> Unit = { render() }
+    /** Cada 5 s se actualizan los tiempos y se revisa si hay que avisar. */
     private val tick = object : Runnable {
         override fun run() {
             TurnStore.checkDay()
+            if (!BubbleService.running) Alerts.check(this@MainActivity)
             render()
-            handler.postDelayed(this, 15_000)
-        }
-    }
-    private val listener: () -> Unit = { render() }
-
-    private lateinit var root: FrameLayout
-    private lateinit var scroll: ScrollView
-    private lateinit var headBlock: View
-    private lateinit var miniBar: LinearLayout
-    private lateinit var miniPct: TextView
-    private lateinit var miniInfo: TextView
-    private lateinit var headPct: TextView
-    private lateinit var soundBtn: Button
-    /** Turnos que ya se veían: solo los nuevos entran con animación. */
-    private var knownWait: Set<String>? = null
-    private var knownCalled: Set<String>? = null
-    private val busyIds = mutableSetOf<String>()
-    private var hitDay: Boolean? = null
-    private var hitMonth: Boolean? = null
-    private lateinit var stats: TextView
-    private lateinit var bubbleBtn: Button
-    private lateinit var keys: GridLayout
-    private lateinit var editRow: LinearLayout
-    private lateinit var newLetter: EditText
-    private lateinit var seqSpinner: Spinner
-    private lateinit var seqNum: EditText
-    private lateinit var estChips: LinearLayout
-    private lateinit var estTell: TextView
-    private lateinit var estExact: TextView
-    private lateinit var estDetail: TextView
-    private var estLetter: String? = null
-    private lateinit var goalChips: LinearLayout
-    private lateinit var goalText: TextView
-    private lateinit var monthChips: LinearLayout
-    private lateinit var monthHead: TextView
-    private lateinit var monthTail: TextView
-    private lateinit var riskBanner: TextView
-    private var riskText = ""
-    /** Cada 5 s revisa si un turno llegó a 12 min (si la burbuja está activa, avisa ella). */
-    private val alertTick = object : Runnable {
-        override fun run() {
-            if (!BubbleService.running && Alerts.check(this@MainActivity)) render()
-            else if (riskText != (Alerts.banner()?.first ?: "")) render()
             handler.postDelayed(this, 5_000)
         }
     }
-    private lateinit var syncStatus: TextView
-    private lateinit var syncHelp: TextView
-    private lateinit var syncRow: LinearLayout
-    private lateinit var syncBtns: LinearLayout
-    private lateinit var officeIn: EditText
-    private lateinit var disconnectBtn: Button
-    private lateinit var levelPct: TextView
-    private lateinit var levelInfo: TextView
-    private lateinit var baseTotalIn: EditText
-    private lateinit var basePctIn: EditText
-    private lateinit var clearBaseBtn: Button
-    private lateinit var waitTitle: TextView
-    private lateinit var waitList: LinearLayout
-    private lateinit var calledTitle: TextView
-    private lateinit var calledList: LinearLayout
-    private lateinit var undoBar: LinearLayout
-    private lateinit var undoText: TextView
 
-    private var editing = false
+    /** true en tablet: barra lateral y dos columnas. */
+    var wide = false
+        private set
+    private lateinit var root: FrameLayout
+    private lateinit var host: FrameLayout
+    private lateinit var nav: LinearLayout
+    private lateinit var callBar: CallBar
+    private var callWrap: View? = null
+    private lateinit var snack: LinearLayout
+    private lateinit var snackText: TextView
+    private val panes = arrayOfNulls<Pane>(4)
+    private val navItems = mutableListOf<NavItem>()
+    private var topInset = 0
+    private var keyboard = false
     private var pendingBubble = false
     private var shownUndo = 0
-    private var spinnerLetters: List<String> = emptyList()
-    private val hideUndo = Runnable { undoBar.visibility = View.GONE }
+    private var hitDay: Boolean? = null
+    private var hitMonth: Boolean? = null
+    private val hideSnack = Runnable { showSnack(false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         TurnStore.init(this)
         Theme.load(this)
         shownUndo = TurnStore.undoVersion
-        window.statusBarColor = Col.HEAD
+        wide = widthDp >= 720
+        pendingBubble = savedInstanceState?.getBoolean("burbuja") ?: false
         window.setBackgroundDrawable(ColorDrawable(Col.BG))
         setContentView(build())
-        render()
+        edgeToEdge()
+        select(intent?.getIntExtra("tab", tab)?.coerceIn(0, 3) ?: tab, animate = false)
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean("burbuja", pendingBubble)
     }
 
     override fun onResume() {
@@ -122,612 +98,199 @@ class MainActivity : Activity() {
             pendingBubble = false
             startBubble()
         }
-        // Solo se redibuja mientras la pantalla está a la vista.
         TurnStore.addListener(listener)
         handler.post(tick)
-        handler.postDelayed(alertTick, 5_000)
     }
 
     override fun onPause() {
         super.onPause()
         TurnStore.removeListener(listener)
         handler.removeCallbacks(tick)
-        handler.removeCallbacks(alertTick)
     }
 
     override fun onDestroy() {
-        TurnStore.removeListener(listener)
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
-    // ---------------- Construcción de la pantalla ----------------
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (tab != 0) select(0) else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    // ---------------- Armazón ----------------
+
+    @Suppress("DEPRECATION")
+    private fun edgeToEdge() {
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = if (wide) Color.TRANSPARENT else Col.CARD
+        if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        var f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (!Theme.dark) {
+            f = f or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            if (wide) f = f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        }
+        window.decorView.systemUiVisibility = f
+    }
 
     private fun build(): View {
         root = FrameLayout(this).apply { setBackgroundColor(Col.BG) }
-        scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, 0, 0, dp(90))
-        }
-        scroll.addView(col)
-        root.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        host = FrameLayout(this)
+        nav = if (wide) buildRail() else buildBottomNav()
+        callBar = CallBar(this, false) { callNext() }
 
-        // Encabezado grande (al bajar se encoge: queda la barra fija de arriba)
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = if (Theme.xmas) ColorDrawable(Col.HEAD) else GradientDrawable().apply {
-                setColor(Col.HEAD)
-                val r = dp(26).toFloat()
-                cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r)
-            }
-            setPadding(dp(18), dp(20), dp(18), dp(20))
-        }
-        val titleRow = row()
-        titleRow.addView(label("Control de turnos", 28f, Color.WHITE, true), lp(0, WRAP, 1f))
-        titleRow.addView(btn(if (Theme.dark) "☀" else "🌙", Color.argb(45, 255, 255, 255), Color.WHITE) {
-            Theme.flipDark(this)
-            recreate()
-        }.apply { textSize = 18f; minWidth = dp(46); minimumWidth = dp(46) })
-        head.addView(titleRow)
-        if (Theme.xmas) head.addView(label("❄ Felices fiestas ❄", 14f, Color.parseColor("#FFE7A3"), true))
-        val pctRow = row().apply { setPadding(0, dp(8), 0, 0) }
-        headPct = label("– %", 40f, Color.WHITE, true)
-        pctRow.addView(headPct)
-        pctRow.addView(label("   nivel de servicio", 14f, Color.argb(225, 255, 255, 255)))
-        head.addView(pctRow)
-        stats = label("", 15f, Color.WHITE).apply { setPadding(0, dp(4), 0, dp(12)) }
-        head.addView(stats)
-        bubbleBtn = btn("Activar burbuja flotante", Color.WHITE, Col.RED) { toggleBubble() }
-        head.addView(bubbleBtn, lp(MATCH, WRAP))
-        head.addView(btn("Historial y gráficas", Col.RED, Color.WHITE) {
-            startActivity(Intent(this, HistoryActivity::class.java))
-        }.apply {
-            background = if (Theme.xmas) rounded(Theme.GREEN, dp(10).toFloat(), dp(2), Theme.GOLD)
-                         else rounded(Col.RED, dp(10).toFloat(), dp(2), Color.WHITE)
-        }, lp(MATCH, WRAP).apply { topMargin = dp(8) })
-        if (Theme.xmas) {
-            // Nieve cayendo sobre el encabezado y una guirnalda de luces debajo
-            val headWrap = FrameLayout(this)
-            headWrap.addView(head, FrameLayout.LayoutParams(MATCH, WRAP))
-            headWrap.addView(SnowView(this), FrameLayout.LayoutParams(MATCH, MATCH))
-            col.addView(headWrap)
-            col.addView(Garland(this).apply { setBackgroundColor(Col.HEAD) })
-            headBlock = headWrap
+        if (wide) {
+            val r = LinearLayout(this)
+            r.addView(nav, lp(dp(96), MATCH))
+            r.addView(host, lp(0, MATCH, 1f))
+            root.addView(r, flp(MATCH, MATCH))
         } else {
-            col.addView(head)
-            headBlock = head
+            val col = column()
+            col.addView(host, lp(MATCH, 0, 1f))
+            // Llamar al que sigue, siempre al alcance del pulgar
+            val wrap = FrameLayout(this).apply { setPadding(dp(14), dp(10), dp(14), dp(10)); setBackgroundColor(Col.CARD) }
+            wrap.addView(callBar, flp(MATCH, WRAP))
+            callWrap = wrap
+            col.addView(wrap, lp(MATCH, WRAP))
+            col.addView(nav, lp(MATCH, WRAP))
+            root.addView(col, flp(MATCH, MATCH))
         }
 
-        // Barra fija de arriba: aparece al bajar, con el % y un botón para llamar
-        miniBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Col.HEAD)
-            setPadding(dp(16), dp(8), dp(10), dp(8))
-            elevation = dp(8).toFloat()
-            visibility = View.INVISIBLE
+        snack = row().apply {
+            background = rounded(if (Theme.dark) Color.parseColor("#F1F2F5") else Col.NIGHT, dp(16).toFloat())
+            setPadding(dp(18), dp(4), dp(6), dp(4))
+            elevation = dp(6).toFloat()
+            visibility = View.GONE
         }
-        miniPct = label("– %", 22f, Color.WHITE, true)
-        miniInfo = label("", 13f, Color.argb(230, 255, 255, 255))
-        miniBar.addView(miniPct)
-        miniBar.addView(miniInfo, lp(0, WRAP, 1f).apply { marginStart = dp(12) })
-        miniBar.addView(btn("Llamar", Color.WHITE, Col.RED) { callNextAnimated() }
-            .apply { textSize = 14f; minHeight = dp(40); minimumHeight = dp(40) })
-        scroll.setOnScrollChangeListener { _, _, y, _, _ -> updateMini(y) }
+        val fg = if (Theme.dark) Col.DARK_INK else Color.WHITE
+        snackText = label("", 17f, fg, SEMI)
+        snack.addView(snackText, lp(0, WRAP, 1f))
+        snack.addView(btn("Deshacer", Color.TRANSPARENT, if (Theme.dark) Color.parseColor("#8F5A00") else Color.parseColor("#FFC74A")) {
+            TurnStore.undo(); showSnack(false)
+        })
+        root.addView(snack, flp(if (wide) dp(460) else MATCH, WRAP, Gravity.BOTTOM or (if (wide) Gravity.CENTER_HORIZONTAL else Gravity.START)).apply {
+            setMargins(dp(14), 0, dp(14), dp(16))
+        })
+
         root.setOnApplyWindowInsetsListener { _, ins ->
-            @Suppress("DEPRECATION")
-            val top = ins.systemWindowInsetTop
-            miniBar.setPadding(dp(16), dp(8) + top, dp(10), dp(8))
-            head.setPadding(dp(18), dp(20) + top, dp(18), dp(20))
+            @Suppress("DEPRECATION") val bottom = ins.systemWindowInsetBottom
+            @Suppress("DEPRECATION") val left = ins.systemWindowInsetLeft
+            @Suppress("DEPRECATION") val right = ins.systemWindowInsetRight
+            @Suppress("DEPRECATION") val top = ins.systemWindowInsetTop
+            topInset = top
+            keyboard = bottom > dp(160)
+            if (!wide) nav.visibility = if (keyboard) View.GONE else View.VISIBLE
+            updateCallBar()
+            if (wide) {
+                root.setPadding(left, 0, right, bottom)
+                nav.setPadding(0, top + dp(14), 0, dp(14))
+            } else {
+                root.setPadding(left, 0, right, if (keyboard) bottom else 0)
+                nav.setPadding(dp(6), dp(6), dp(6), dp(6) + if (keyboard) 0 else bottom)
+            }
+            panes.forEach { it?.insets(top) }
+            placeSnack()
             ins
         }
-
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(16), dp(14), 0)
-        }
-        col.addView(body)
-
-        // Generar turno
-        val genHead = row()
-        genHead.addView(label("Generar turno", 20f, Col.INK, true), lp(0, WRAP, 1f))
-        genHead.addView(btn("Editar letras", Col.CARD, Col.INK) {
-            editing = !editing
-            render()
-        }.also { it.tag = "editBtn" })
-        body.addView(genHead)
-
-        keys = GridLayout(this).apply { columnCount = 4 }
-        body.addView(keys, lp(MATCH, WRAP).apply { topMargin = dp(10) })
-
-        editRow = row().apply { setPadding(0, dp(10), 0, 0) }
-        newLetter = EditText(this).apply {
-            hint = "Letra nueva"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            setOnEditorActionListener { _, _, _ -> addLetter(); true }
-        }.styled()
-        editRow.addView(newLetter, lp(0, WRAP, 1f))
-        editRow.addView(btn("Añadir", Col.INK, Color.WHITE) { addLetter() })
-        body.addView(editRow)
-        body.addView(label("Mantén presionada una letra para quitarla.", 13f, Col.MUTE).also { it.tag = "editHint" })
-
-        // Calculadora de espera
-        val estBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            soft()
-            setPadding(dp(14), dp(12), dp(14), dp(14))
-        }
-        estBox.addView(label("Calcular espera para un cliente", 16f, Col.INK, true))
-        estBox.addView(label("Elige la letra que le vas a dar.", 13f, Col.MUTE))
-        val estScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-        estChips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
-        estScroll.addView(estChips)
-        estBox.addView(estScroll)
-        estTell = label("", 30f, Col.INK, true)
-        estBox.addView(label("Dígale al cliente:", 13f, Col.MUTE))
-        estBox.addView(estTell)
-        estExact = label("", 15f, Col.INK, true).apply { setPadding(0, dp(6), 0, 0) }
-        estBox.addView(estExact)
-        estDetail = label("", 13f, Col.MUTE)
-        estBox.addView(estDetail)
-        body.addView(estBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
-
-        // ¿En qué turno vamos?
-        val seqBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            soft()
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        seqBox.addView(label("¿En qué turno vamos?", 16f, Col.INK, true))
-        seqBox.addView(label("Pon el último que ya salió: si vamos en T11, el próximo será T12.", 13f, Col.MUTE))
-        val seqRow = row().apply { setPadding(0, dp(6), 0, 0) }
-        seqSpinner = Spinner(this).apply {
-            setPopupBackgroundDrawable(ColorDrawable(Col.CARD))
-            if (Theme.dark) backgroundTintList = ColorStateList.valueOf(Col.MUTE)
-        }
-        seqNum = EditText(this).apply {
-            hint = "Ej. 11"
-            inputType = InputType.TYPE_CLASS_NUMBER
-        }.styled()
-        seqRow.addView(seqSpinner, lp(dp(90), WRAP))
-        seqRow.addView(seqNum, lp(0, WRAP, 1f))
-        seqRow.addView(btn("Ajustar", Col.INK, Color.WHITE) { adjustSeq() })
-        seqBox.addView(seqRow)
-        body.addView(seqBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
-
-        // Nivel de servicio
-        val lvBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            soft()
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        lvBox.addView(label("Nivel de servicio", 16f, Col.INK, true))
-        levelPct = label("– %", 34f, Col.MUTE, true)
-        lvBox.addView(levelPct)
-        levelInfo = label("", 13f, Col.INK)
-        lvBox.addView(levelInfo)
-        lvBox.addView(label("¿La jefe mandó el % actual, o llegaste tarde? Pon el % y la app sigue calculando desde ahí. El número de turnos es opcional: si no lo sabes, la app lo estima.", 13f, Col.MUTE)
-            .apply { setPadding(0, dp(10), 0, 0) })
-        val baseRow = row().apply { setPadding(0, dp(4), 0, 0) }
-        basePctIn = EditText(this).apply {
-            hint = "% actual (ej. 85,5)"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-        }.styled()
-        baseTotalIn = EditText(this).apply { hint = "Turnos (opcional)"; inputType = InputType.TYPE_CLASS_NUMBER }.styled()
-        baseRow.addView(basePctIn, lp(0, WRAP, 1.2f))
-        baseRow.addView(baseTotalIn, lp(0, WRAP, 1.2f))
-        baseRow.addView(btn("Poner", Col.INK, Color.WHITE) { setBase() })
-        lvBox.addView(baseRow)
-        clearBaseBtn = btn("Quitar la base", Col.BG, Col.INK) { TurnStore.clearBase() }
-        lvBox.addView(clearBaseBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
-
-        // Meta del día
-        lvBox.addView(label("Meta del día", 15f, Col.INK, true).apply { setPadding(0, dp(14), 0, 0) })
-        goalChips = row().apply { setPadding(0, dp(4), 0, dp(4)) }
-        lvBox.addView(goalChips)
-        goalText = label("", 14f, Col.INK, true)
-        lvBox.addView(goalText)
-
-        // Meta del mes
-        lvBox.addView(label("Meta del mes", 15f, Col.INK, true).apply { setPadding(0, dp(16), 0, 0) })
-        monthChips = row().apply { setPadding(0, dp(4), 0, dp(4)) }
-        lvBox.addView(monthChips)
-        monthHead = label("", 14f, Col.INK)
-        lvBox.addView(monthHead)
-        monthTail = label("", 14f, Col.INK, true)
-        lvBox.addView(monthTail)
-        body.addView(lvBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
-
-        // Sincronizar tablets
-        val syBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            soft()
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        syBox.addView(label("Sincronizar tablets", 16f, Col.INK, true))
-        syncStatus = label("", 14f, Col.MUTE)
-        syBox.addView(syncStatus)
-        syncHelp = label("Pon el mismo código de oficina en todas las tablets. Si la oficina ya tiene datos, esta tablet los toma; si es nueva, sube los suyos.", 13f, Col.MUTE)
-            .apply { setPadding(0, dp(6), 0, 0) }
-        syBox.addView(syncHelp)
-        syncRow = row().apply { setPadding(0, dp(4), 0, 0) }
-        officeIn = EditText(this).apply {
-            hint = "Código de oficina"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        }.styled()
-        syncRow.addView(officeIn, lp(0, WRAP, 1f))
-        syncRow.addView(btn("Conectar", Col.INK, Color.WHITE) { connectOffice() })
-        syBox.addView(syncRow)
-        syncBtns = row().apply { setPadding(0, dp(6), 0, 0) }
-        syncBtns.addView(btn("Crear código nuevo", Col.BG, Col.INK) {
-            officeIn.setText(TurnStore.newOfficeCode())
-        })
-        syBox.addView(syncBtns)
-        disconnectBtn = btn("Desconectar esta tablet", Col.BG, Col.INK) {
-            dialog()
-                .setTitle("¿Desconectar esta tablet?")
-                .setMessage("Deja de compartir turnos con las otras tablets. Los datos quedan guardados aquí.")
-                .setPositiveButton("Desconectar") { _, _ -> TurnStore.disconnect() }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        }
-        syBox.addView(disconnectBtn, lp(WRAP, WRAP).apply { topMargin = dp(6) })
-        body.addView(syBox, lp(MATCH, WRAP).apply { topMargin = dp(16) })
-
-        // En espera
-        val wHead = row().apply { setPadding(0, dp(22), 0, dp(8)) }
-        waitTitle = label("En espera", 20f, Col.INK, true)
-        wHead.addView(waitTitle, lp(0, WRAP, 1f))
-        wHead.addView(btn("Llamar siguiente", Col.RED, Color.WHITE) { callNextAnimated() })
-        body.addView(wHead)
-        riskBanner = label("", 15f, Color.WHITE, true).apply {
-            background = rounded(Col.RED, dp(14).toFloat())
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            visibility = View.GONE
-        }
-        body.addView(riskBanner, lp(MATCH, WRAP).apply { bottomMargin = dp(8) })
-        waitList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(waitList)
-
-        // Llamados
-        val cHead = row().apply { setPadding(0, dp(22), 0, dp(8)) }
-        calledTitle = label("Llamados", 20f, Col.INK, true)
-        cHead.addView(calledTitle, lp(0, WRAP, 1f))
-        cHead.addView(btn("Limpiar", Col.CARD, Col.INK) { TurnStore.clearCalled() })
-        body.addView(cHead)
-        calledList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(calledList)
-
-        // Nuevo día
-        body.addView(label("Cada día empieza solo desde cero a medianoche; los días anteriores quedan en el historial.", 13f, Col.MUTE)
-            .apply { setPadding(0, dp(26), 0, 0) })
-        body.addView(btn(if (Theme.xmas) "Quitar la decoración navideña" else "Poner la decoración navideña", Col.CARD, Col.INK) {
-            Theme.toggle(this)
-            recreate()
-        }.apply { soft(14) }, lp(MATCH, WRAP).apply { topMargin = dp(10) })
-        body.addView(btn("Apariencia: ${darkLabel()}", Col.CARD, Col.INK) {
-            Theme.cycleDark(this)
-            recreate()
-        }.apply { soft(14) }, lp(MATCH, WRAP).apply { topMargin = dp(6) })
-        soundBtn = btn(soundLabel(), Col.CARD, Col.INK) {
-            val on = !Sound.on(this)
-            Sound.set(this, on)
-            soundBtn.text = soundLabel()
-            if (on) Sound.play(this, false, force = true)
-        }.apply { soft(14) }
-        body.addView(soundBtn, lp(MATCH, WRAP).apply { topMargin = dp(6) })
-        body.addView(btn("Borrar los turnos de hoy", Col.CARD, Col.INK) {
-            dialog()
-                .setTitle("¿Borrar los turnos de hoy?")
-                .setMessage("Se borran los turnos de hoy y la numeración vuelve a empezar en 1. Los días anteriores no se tocan.")
-                .setPositiveButton("Sí, reiniciar") { _, _ -> TurnStore.resetDay() }
-                .setNegativeButton("Cancelar", null)
-                .show()
-        }, lp(MATCH, WRAP).apply { topMargin = dp(6) })
-
-        // Barra de deshacer
-        undoBar = row().apply {
-            background = rounded(Col.BTN_STRONG, dp(14).toFloat())
-            setPadding(dp(16), dp(4), dp(4), dp(4))
-            visibility = View.GONE
-            elevation = dp(8).toFloat()
-        }
-        undoText = label("", 15f, Color.WHITE)
-        undoBar.addView(undoText, lp(0, WRAP, 1f))
-        undoBar.addView(btn("Deshacer", Col.INK, Color.WHITE) {
-            TurnStore.undo()
-            undoBar.visibility = View.GONE
-        })
-        root.addView(miniBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
-        root.addView(undoBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
-            setMargins(dp(12), 0, dp(12), dp(14))
-        })
         return root
     }
 
-    private fun row() = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
+    private class NavItem(val box: LinearLayout, val pill: FrameLayout, val ic: ImageView, val tx: TextView)
+
+    private fun navItem(i: Int, night: Boolean): View {
+        val names = listOf("Turnos", "Nivel", "Historial", "Ajustes")
+        val icons = listOf(R.drawable.ic_ticket, R.drawable.ic_gauge, R.drawable.ic_chart, R.drawable.ic_sliders)
+        val b = column().apply { gravity = Gravity.CENTER; contentDescription = names[i] }
+        val pill = FrameLayout(this)
+        val ic = icon(icons[i], Col.MUTE, 24)
+        pill.addView(ic, flp(dp(24), dp(24), Gravity.CENTER))
+        val tx = label(names[i], 13f, Col.MUTE, SEMI)
+        b.addView(pill, lp(dp(60), dp(32)))
+        b.addView(tx, lp(WRAP, WRAP).top(dp(4)))
+        b.setPadding(0, dp(4), 0, dp(4))
+        b.setOnClickListener { it.tap(); select(i) }
+        pressFeedback(b)
+        navItems.add(NavItem(b, pill, ic, tx))
+        return b
     }
 
-    // ---------------- Pintar el estado ----------------
+    private fun buildBottomNav() = LinearLayout(this).apply {
+        setBackgroundColor(Col.CARD)
+        for (i in 0..3) addView(navItem(i, false), lp(0, WRAP, 1f))
+    }
+
+    private fun buildRail() = column().apply {
+        setBackgroundColor(Col.NIGHT)
+        gravity = Gravity.CENTER_HORIZONTAL
+        val logo = FrameLayout(context).apply { background = rounded(Col.RED, dp(14).toFloat()) }
+        logo.addView(icon(R.drawable.ic_ticket, Color.WHITE, 28), flp(dp(28), dp(28), Gravity.CENTER))
+        addView(logo, lp(dp(48), dp(48)).apply { bottomMargin = dp(18) })
+        for (i in 0..3) addView(navItem(i, true), lp(MATCH, WRAP).top(dp(12)))
+        addView(View(context), lp(1, 0, 1f))
+        addView(iconBtn(R.drawable.ic_bubble, "Burbuja flotante", Color.WHITE, Col.NIGHT_SOFT) { toggleBubble() })
+        addView(iconBtn(if (Theme.dark) R.drawable.ic_sun else R.drawable.ic_moon, "Cambiar claro u oscuro", Color.WHITE, Col.NIGHT_SOFT) { flipDark() }
+            .apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12) })
+    }
+
+    private fun paneOf(i: Int): Pane = panes[i] ?: when (i) {
+        0 -> TurnsPane(this)
+        1 -> LevelPane(this)
+        2 -> HistoryPane(this)
+        else -> SettingsPane(this)
+    }.also {
+        panes[i] = it
+        host.addView(it.view, flp(MATCH, MATCH))
+        it.insets(topInset)
+    }
+
+    fun select(i: Int, animate: Boolean = true) {
+        val changed = i != tab
+        tab = i
+        val p = paneOf(i)
+        panes.forEachIndexed { k, q -> q?.view?.visibility = if (k == i) View.VISIBLE else View.GONE }
+        if (changed && animate) p.view.enter(fromY = dp(10).toFloat())
+        navItems.forEachIndexed { k, n ->
+            val on = k == i
+            n.box.isSelected = on
+            val c = if (wide) (if (on) Color.WHITE else Col.NIGHT_MUTE) else (if (on) Col.INK else Col.MUTE)
+            n.ic.imageTintList = ColorStateList.valueOf(c)
+            n.tx.setTextColor(c)
+            n.pill.background = if (on) rounded(if (wide) Col.NIGHT_SOFT else Col.FIELD, dp(16).toFloat()) else null
+        }
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(root.windowToken, 0)
+        updateCallBar()
+        p.shown()
+        render()
+        placeSnack()
+    }
+
+    private fun updateCallBar() { callWrap?.visibility = if (tab == 0 && !keyboard) View.VISIBLE else View.GONE }
+
+    // ---------------- Pintar ----------------
 
     private fun render() {
         val now = TurnStore.now()
-        val waiting = TurnStore.waiting
-        val called = TurnStore.calledList
-        val avg = TurnStore.avgWaitMs()
-        val late = TurnStore.lateCount(now)
-        stats.text = "${waiting.size} en espera · ${called.size} llamados · promedio " +
-            (avg?.let { dur(it) } ?: "–") + if (late > 0) " · $late pasan de 15 min" else ""
-
-        miniInfo.text = "${waiting.size} en espera" + if (late > 0) " · $late vencidos" else " · ${called.size} llamados"
-
-        bubbleBtn.text = if (BubbleService.running) "Quitar burbuja flotante" else "Activar burbuja flotante"
-
-        // Teclas de letras
-        keys.removeAllViews()
-        for (l in TurnStore.letters) {
-            val busy = l in TurnStore.pending
-            val small = when {
-                editing -> "mantén para quitar"
-                busy -> "sacando turno…"
-                else -> "${TurnStore.waitingCount(l)} esp · sigue $l${TurnStore.next(l)}"
-            }
-            val idx = TurnStore.letters.indexOf(l)
-            val keyColor = if (Theme.xmas && idx % 2 == 1) Theme.GREEN else Col.BAD
-            val b = btn(keyText(l, small), Col.CARD, keyColor) {
-                if (!editing && l !in TurnStore.pending) {
-                    Sound.play(this, false)
-                    TurnStore.generate(l)
-                }
-            }.apply {
-                if (busy) alpha = 0.55f
-                when {
-                    editing -> { background = rounded(Col.CARD, dp(16).toFloat(), dp(2), Col.RED); elevation = 0f }
-                    Theme.xmas -> { background = rounded(Col.CARD, dp(16).toFloat(), dp(2), Theme.GOLD); elevation = dp(2).toFloat() }
-                    else -> soft(16)
-                }
-                textSize = 12f
-                setPadding(dp(4), dp(8), dp(4), dp(8))
-                setOnLongClickListener {
-                    this@MainActivity.dialog()
-                        .setTitle("¿Quitar la letra $l?")
-                        .setMessage("Los turnos que ya existen con esta letra no se borran.")
-                        .setPositiveButton("Quitar") { _, _ -> TurnStore.removeLetter(l) }
-                        .setNegativeButton("Cancelar", null)
-                        .show()
-                    true
-                }
-            }
-            keys.addView(b, GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED, 1f),
-                GridLayout.spec(GridLayout.UNDEFINED, 1f)
-            ).apply {
-                width = 0
-                setMargins(dp(4), dp(4), dp(4), dp(4))
-            })
-        }
-        if (TurnStore.letters.isEmpty()) {
-            keys.addView(label("No hay letras. Toca “Editar letras” para añadir.", 14f, Col.MUTE))
-        }
-        editRow.visibility = if (editing) View.VISIBLE else View.GONE
-        (window.decorView.findViewWithTag<View>("editHint"))?.visibility = if (editing) View.VISIBLE else View.GONE
-        (window.decorView.findViewWithTag<Button>("editBtn"))?.text = if (editing) "Listo" else "Editar letras"
-
-        // Calculadora de espera
-        estChips.removeAllViews()
-        if (estLetter != null && estLetter !in TurnStore.letters) estLetter = null
-        for (opt in listOf<String?>(null) + TurnStore.letters) {
-            val on = opt == estLetter
-            estChips.addView(btn(opt ?: "Todas", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
-                estLetter = opt; render()
-            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
-        }
-        val est = TurnStore.estimate(estLetter)
-        estTell.text = "${est.tellLow} a ${est.tellHigh} minutos"
-        val (ex, det) = estimateLines(est)
-        estExact.text = ex
-        estDetail.text = det + if (!est.enoughData) "\nCon pocos datos se usa 10 min de base." else ""
-
-        // Selector de letra para "¿En qué turno vamos?"
-        if (spinnerLetters != TurnStore.letters) {
-            val cur = seqSpinner.selectedItem as? String
-            spinnerLetters = TurnStore.letters.toList()
-            seqSpinner.adapter = SpinAdapter(this, spinnerLetters)
-            val i = spinnerLetters.indexOf(cur)
-            if (i >= 0) seqSpinner.setSelection(i)
-        }
-
-        // Estado de sincronización
-        val off = TurnStore.office
-        when {
-            !TurnStore.cloudAvailable -> {
-                syncStatus.text = "Solo esta tablet: esta versión no trae la sincronización activada."
-                syncStatus.setTextColor(Col.MUTE)
-            }
-            off == null -> {
-                syncStatus.text = "Solo esta tablet (no está unida a una oficina)."
-                syncStatus.setTextColor(Col.MUTE)
-            }
-            TurnStore.online -> {
-                syncStatus.text = "● Sincronizada · oficina $off"
-                syncStatus.setTextColor(Col.OK)
-            }
-            else -> {
-                syncStatus.text = "● Sin internet · oficina $off\nSigue funcionando y se pone al día cuando vuelva la conexión."
-                syncStatus.setTextColor(Col.WARN)
-            }
-        }
-        val canJoin = TurnStore.cloudAvailable && off == null
-        syncHelp.visibility = if (canJoin) View.VISIBLE else View.GONE
-        syncRow.visibility = if (canJoin) View.VISIBLE else View.GONE
-        syncBtns.visibility = if (canJoin) View.VISIBLE else View.GONE
-        disconnectBtn.visibility = if (off != null) View.VISIBLE else View.GONE
-
-        // Nivel de servicio
-        val lv = TurnStore.level()
-        levelPct.countPct(lv.pct)
-        headPct.countPct(lv.pct)
-        miniPct.countPct(lv.pct)
-        levelPct.setTextColor(levelColor(lv.pct))
-        val base = if (TurnStore.baseTotal > 0) {
-            val bp = TurnStore.baseOk * 100.0 / TurnStore.baseTotal
-            val desde = if (TurnStore.baseAt > 0) " desde las ${hm(TurnStore.baseAt)}" else ""
-            val cuantos = if (TurnStore.baseEst) "~${TurnStore.baseTotal} turnos (estimado)" else "${TurnStore.baseTotal} turnos"
-            "\nBase: ${pctText(bp)} sobre $cuantos$desde"
-        } else ""
-        levelInfo.text = "${lv.ok} de ${lv.total} turnos con 15 min o menos\n${levelDetail(lv)}$base"
-        val goal = Goal.get(this)
-        goalChips.removeAllViews()
-        for (g in Goal.options) {
-            val on = g == goal
-            goalChips.addView(btn("$g %", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
-                Goal.set(this, g); render()
-            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
-        }
-        goalText.text = Goal.text(lv, goal)
-        val mGoal = MonthGoal.get(this)
-        monthChips.removeAllViews()
-        for (g in MonthGoal.options) {
-            val on = g == mGoal
-            monthChips.addView(btn("$g %", if (on) Col.INK else Col.BG, if (on) Color.WHITE else Col.INK) {
-                MonthGoal.set(this, g); render()
-            }.apply { textSize = 14f }, lp(WRAP, WRAP).apply { marginEnd = dp(6) })
-        }
-        val (mh, mt) = MonthGoal.text(TurnStore.day.substring(0, 7), mGoal)
-        monthHead.text = mh
-        monthTail.text = mt
-        val mp = TurnStore.monthSum(TurnStore.day.substring(0, 7)).pct
-        monthTail.setTextColor(if (mp != null && mp + 1e-9 >= mGoal) Col.OK else Col.BAD)
-        goalText.setTextColor(if (lv.pct != null && lv.pct + 1e-9 >= goal) Col.OK else Col.BAD)
-
-        // Confeti al cruzar la meta (una vez por día / por mes; no al abrir la app)
-        val dayHit = lv.pct != null && lv.total >= 20 && lv.pct + 1e-9 >= goal
-        if (hitDay == false && dayHit && once("confeti_dia", TurnStore.day)) celebrate("🎉 ¡Meta del día cumplida! ${pctText(lv.pct)}")
-        hitDay = dayHit
-        val ym = TurnStore.day.substring(0, 7)
-        val monthHit = mp != null && TurnStore.monthSum(ym).total >= 200 && mp + 1e-9 >= mGoal
-        if (hitMonth == false && monthHit && once("confeti_mes", ym)) celebrate("🏆 ¡Meta del mes cumplida! ${pctText(mp)}")
-        hitMonth = monthHit
-
-        // Aviso de turnos por pasar de 15 min
-        val bn = Alerts.banner(now)
-        riskText = bn?.first ?: ""
-        riskBanner.visibility = if (bn == null) View.GONE else View.VISIBLE
-        if (bn != null) {
-            riskBanner.text = bn.first
-            riskBanner.setTextColor(if (bn.second) Color.WHITE else Col.DARK_INK)
-            riskBanner.background = rounded(if (bn.second) Col.RED else Col.WARN, dp(14).toFloat())
-        }
-        clearBaseBtn.visibility = if (TurnStore.baseTotal > 0) View.VISIBLE else View.GONE
-
-        // Lista de espera
-        waitTitle.text = "En espera (${waiting.size})"
-        waitList.removeAllViews()
-        if (waiting.isEmpty()) waitList.addView(empty("Sin turnos en espera. Toca una letra para generar uno."))
-        val seenW = knownWait
-        for (t in waiting) {
-            val w = now - t.created
-            val meta = "Generado ${hm(t.created)}\n" + (if (w > TurnStore.LIMIT_MS) "excedido · " else "esperando ") + dur(w)
-            val c = card(t.code, meta, waitColor(w), w, true, t.id)
-            waitList.addView(c)
-            if (seenW != null && t.id !in seenW) c.enter(fromX = -dp(60).toFloat())
-        }
-        knownWait = waiting.map { it.id }.toSet()
-
-        // Llamados
-        calledTitle.text = if (called.size > 20) "Llamados (${called.size}, últimos 20)" else "Llamados (${called.size})"
-        calledList.removeAllViews()
-        if (called.isEmpty()) calledList.addView(empty("Aquí aparecen los turnos llamados con su hora."))
-        val seenC = knownCalled
-        for (t in called.take(20)) {
-            val c = t.called ?: continue
-            val meta = "Generado ${hm(t.created)} · Llamado ${hm(c)}\nesperó ${dur(c - t.created)}"
-            val v = card(t.code, meta, Col.OK, null, false, t.id)
-            calledList.addView(v)
-            if (seenC != null && t.id !in seenC) v.enter(fromY = -dp(36).toFloat())
-        }
-        knownCalled = called.take(20).map { it.id }.toSet()
-
-        // Aviso de deshacer
+        panes[tab]?.render()
+        if (!wide) callBar.render(now)
+        goals()
         if (TurnStore.undoVersion != shownUndo) {
             shownUndo = TurnStore.undoVersion
-            TurnStore.undoLabel?.let {
-                undoText.text = it
-                undoBar.visibility = View.VISIBLE
-                handler.removeCallbacks(hideUndo)
-                handler.postDelayed(hideUndo, 6000)
-            }
+            TurnStore.undoLabel?.let { snackText.text = it; showSnack(true) }
         }
     }
 
-    private fun card(code: String, meta: String, accent: Int, waitMs: Long?, canCall: Boolean, id: String): View {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            soft()
-            setPadding(dp(14), dp(10), dp(8), dp(12))
-        }
-        val r = row()
-        r.addView(label(code, 24f, Col.INK, true), lp(dp(76), WRAP))
-        r.addView(label(meta, 13f, accent), lp(0, WRAP, 1f))
-        if (canCall) r.addView(btn("Llamar", Col.RED, Color.WHITE) {
-            Sound.play(this, true)
-            slideAndRun(box, id, true) { TurnStore.call(id) }
-        })
-        r.addView(btn("×", Col.CARD, Col.MUTE) { slideAndRun(box, id, false) { TurnStore.remove(id) } }.apply { textSize = 20f })
-        box.addView(r)
-        if (waitMs != null) box.addView(waitBar(waitMs), lp(MATCH, dp(6)).apply { topMargin = dp(8) })
-        return box.also {
-            it.layoutParams = lp(MATCH, WRAP).apply { bottomMargin = dp(8) }
-        }
-    }
-
-    private fun empty(text: String) = label(text, 14f, Col.MUTE).apply {
-        background = rounded(Col.BG, dp(16).toFloat(), dp(2), Col.LINE)
-        setPadding(dp(16), dp(18), dp(16), dp(18))
-        gravity = Gravity.CENTER
-    }
-
-    // ---------------- Animaciones y extras ----------------
-
-    /** La barra fija de arriba va apareciendo mientras el encabezado grande se va del todo. */
-    private fun updateMini(y: Int) {
-        val h = if (miniBar.height > 0) miniBar.height else dp(56)
-        val start = (headBlock.height - h * 1.5f).coerceAtLeast(dp(60).toFloat())
-        val p = ((y - start) / dp(70)).coerceIn(0f, 1f)
-        miniBar.translationY = -h * (1f - p)
-        miniBar.visibility = if (p <= 0f) View.INVISIBLE else View.VISIBLE
-    }
-
-    /** El turno sale deslizándose y justo después se hace el cambio de verdad. */
-    private fun slideAndRun(v: View, id: String, toRight: Boolean, action: () -> Unit) {
-        if (!busyIds.add(id)) return
-        if (!Theme.animationsOn(this)) {
-            busyIds.remove(id)
-            action()
-            return
-        }
-        v.exit(toRight)
-        handler.postDelayed({
-            busyIds.remove(id)
-            action()
-        }, EXIT_MS)
-    }
-
-    /** "Llamar siguiente": la primera tarjeta sale hacia llamados y luego se llama. */
-    private fun callNextAnimated() {
-        val first = TurnStore.waiting.firstOrNull()
-        if (first == null) {
-            toast("No hay turnos en espera")
-            return
-        }
-        Sound.play(this, true)
-        val card = waitList.getChildAt(0)
-        if (card != null) slideAndRun(card, first.id, true) { TurnStore.callNext() }
-        else TurnStore.callNext()
+    /** Confeti al cruzar la meta (una vez por día o por mes; no al abrir la app). */
+    private fun goals() {
+        val lv = TurnStore.level()
+        val dayHit = lv.pct != null && lv.total >= 20 && lv.pct + 1e-9 >= Goal.get(this)
+        if (hitDay == false && dayHit && once("confeti_dia", TurnStore.day)) celebrate("Meta del día cumplida: ${pctText(lv.pct)}")
+        hitDay = dayHit
+        val ym = TurnStore.day.substring(0, 7)
+        val m = TurnStore.monthSum(ym)
+        val mp = m.pct
+        val monthHit = mp != null && m.total >= 200 && mp + 1e-9 >= MonthGoal.get(this)
+        if (hitMonth == false && monthHit && once("confeti_mes", ym)) celebrate("Meta del mes cumplida: ${pctText(mp)}")
+        hitMonth = monthHit
     }
 
     private fun once(key: String, value: String): Boolean {
@@ -739,66 +302,42 @@ class MainActivity : Activity() {
 
     private fun celebrate(msg: String) {
         toast(msg)
-        if (Theme.animationsOn(this)) root.addView(ConfettiView(this), FrameLayout.LayoutParams(MATCH, MATCH))
+        if (Theme.animationsOn(this)) root.addView(ConfettiView(this), flp(MATCH, MATCH))
     }
 
-    private fun darkLabel() = when (Theme.darkMode(this)) {
-        "on" -> "oscura"
-        "off" -> "clara"
-        else -> "automática (como el celular)"
+    private fun placeSnack() {
+        if (wide) return
+        root.post {
+            val lift = (if (nav.visibility == View.VISIBLE) nav.height else 0) + (callWrap?.let { if (it.visibility == View.VISIBLE) it.height else 0 } ?: 0)
+            val p = snack.layoutParams as FrameLayout.LayoutParams
+            if (p.bottomMargin != lift + dp(12)) { p.bottomMargin = lift + dp(12); snack.layoutParams = p }
+        }
     }
 
-    private fun soundLabel() = "Sonido suave al sacar y llamar: " + if (Sound.on(this)) "sí" else "no"
+    private fun showSnack(on: Boolean) {
+        handler.removeCallbacks(hideSnack)
+        snack.animate().cancel()
+        if (on) {
+            if (snack.visibility != View.VISIBLE) {
+                snack.visibility = View.VISIBLE
+                snack.alpha = 0f; snack.translationY = dp(24).toFloat()
+            }
+            snack.animate().alpha(1f).translationY(0f).setDuration(200).withEndAction(null).start()
+            handler.postDelayed(hideSnack, 7_000)
+        } else {
+            snack.animate().alpha(0f).translationY(dp(24).toFloat()).setDuration(160)
+                .withEndAction { snack.visibility = View.GONE }.start()
+        }
+    }
 
     // ---------------- Acciones ----------------
 
-    private fun addLetter() {
-        TurnStore.addLetter(newLetter.text.toString())
-        newLetter.setText("")
-    }
+    fun generate(l: String) { Sound.play(this, false); TurnStore.generate(l) }
+    fun call(id: String) { Sound.play(this, true); TurnStore.call(id) }
+    fun callNext() { TurnStore.waiting.firstOrNull()?.let { call(it.id) } }
+    fun flipDark() { Theme.flipDark(this); recreate() }
 
-    private fun adjustSeq() {
-        val l = seqSpinner.selectedItem as? String
-        val n = seqNum.text.toString().toIntOrNull()
-        if (l == null || n == null || n < 0) {
-            toast("Elige la letra y escribe el número del último turno")
-            return
-        }
-        TurnStore.setSeq(l, n)
-        seqNum.setText("")
-        toast("Listo: vamos en $l$n. El próximo será $l${n + 1}")
-    }
-
-    private fun connectOffice() {
-        val code = officeIn.text.toString()
-        if (!TurnStore.connect(code)) {
-            toast("El código debe tener al menos 8 letras o números")
-            return
-        }
-        officeIn.setText("")
-        toast("Tablet unida a la oficina ${TurnStore.office}")
-    }
-
-    private fun setBase() {
-        val total = baseTotalIn.text.toString().trim().toIntOrNull()
-        val pct = basePctIn.text.toString().trim().replace("%", "").replace(",", ".").toDoubleOrNull()
-        val rawTotal = baseTotalIn.text.toString().trim()
-        if (pct == null || pct < 0 || pct > 100) {
-            toast("Escribe el % actual (entre 0 y 100)")
-            return
-        }
-        if (rawTotal.isNotEmpty() && (total == null || total <= 0)) {
-            toast("El número de turnos debe ser mayor que 0, o déjalo vacío")
-            return
-        }
-        TurnStore.setBase(total, pct) { n, est ->
-            toast(if (est) "Listo: ${pctText(pct)} sobre unos $n turnos (estimado)" else "Listo: ${pctText(pct)} sobre $n turnos")
-        }
-        baseTotalIn.setText("")
-        basePctIn.setText("")
-    }
-
-    private fun toggleBubble() {
+    fun toggleBubble() {
         if (BubbleService.running) {
             stopService(Intent(this, BubbleService::class.java))
             handler.postDelayed({ render() }, 300)
@@ -806,9 +345,7 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
+        ) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         if (!Settings.canDrawOverlays(this)) {
             pendingBubble = true
             toast("Activa “Mostrar sobre otras apps” para Turnos y vuelve")
@@ -823,5 +360,5 @@ class MainActivity : Activity() {
         handler.postDelayed({ render() }, 300)
     }
 
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
+    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 }
