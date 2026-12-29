@@ -192,10 +192,10 @@ class WaitBar(ctx: Context) : View(ctx) {
 }
 
 /** Un turno en espera. */
-class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() -> Unit)?) : LinearLayout(ctx) {
+class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() -> Unit)?, snug: Boolean = false) : LinearLayout(ctx) {
     private val code = ctx.label("", if (compact) 21f else 26f, Col.INK, BOLD)
     private val big = ctx.label("", if (compact) 16f else 18f, Col.OK, SEMI)
-    private val small = ctx.label("", if (compact) 13f else 14f, Col.MUTE)
+    private val small = ctx.label("", if (compact || snug) 13f else 14f, Col.MUTE)
     private val bar = WaitBar(ctx)
     private val idle = if (compact) Col.FIELD else Col.CARD
     private var stage = -1
@@ -208,15 +208,15 @@ class WaitRow(ctx: Context, compact: Boolean, onCall: () -> Unit, onRemove: (() 
         val r = ctx.row()
         code.maxLines = 1
         code.minWidth = ctx.dp(if (compact) 52 else 64)
-        r.addView(code, lp(WRAP, WRAP).apply { marginEnd = ctx.dp(8) })
+        r.addView(code, lp(WRAP, WRAP).apply { marginEnd = ctx.dp(if (snug) 3 else 8) })
         val mid = ctx.column()
         big.maxLines = 1; small.maxLines = 1
         mid.addView(big)
         mid.addView(small, lp(WRAP, WRAP).top(ctx.dp(2)))
         r.addView(mid, lp(0, WRAP, 1f))
-        if (onRemove != null) r.addView(ctx.iconBtn(R.drawable.ic_close, "Quitar turno") { onRemove() }.apply { layoutParams = lp(ctx.dp(44), ctx.dp(48)) })
+        if (onRemove != null) r.addView(ctx.iconBtn(R.drawable.ic_close, "Quitar turno") { onRemove() }.apply { layoutParams = lp(ctx.dp(if (snug) 38 else 44), ctx.dp(48)) })
         r.addView(ctx.btn("Llamar", Col.INK, Col.ON_INK, if (compact) 15f else 16f) { onCall() }.apply {
-            setPadding(ctx.dp(if (compact) 12 else 15), 0, ctx.dp(if (compact) 12 else 15), 0)
+            (if (compact || snug) 11 else 15).let { setPadding(ctx.dp(it), 0, ctx.dp(it), 0) }
             if (compact) { minHeight = ctx.dp(44); minimumHeight = ctx.dp(44) }
         })
         addView(r)

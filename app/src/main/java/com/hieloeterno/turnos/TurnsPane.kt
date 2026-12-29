@@ -19,7 +19,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     // Encabezado
     private val hero = FrameLayout(a)
     private val heroIn = a.column()
-    private val pct = a.label("– %", if (a.wide) 52f else 46f, Color.WHITE, BOLD)
+    private val pct = a.label("– %", if (a.wide) 52f else 46f, Color.WHITE, BOLD).apply { maxLines = 1 }
     private val goalLine = a.label("", 15f, Col.NIGHT_MUTE)
     private val bar = LevelBar(a, Color.parseColor("#303644"), Color.WHITE)
     private val sWait = Stat(a, "en espera", 24f, Col.NIGHT_MUTE)
@@ -55,7 +55,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     private val moreBtn = a.softBtn("Ver más") { calledMax = if (calledMax > 6) 6 else 60; render() }
 
     private val waits = SyncList<Turn, WaitRow>(waitBox, 8, { it.id },
-        { t -> WaitRow(a, false, { a.call(t.id) }, { TurnStore.remove(t.id) }) },
+        { t -> WaitRow(a, false, { a.call(t.id) }, { TurnStore.remove(t.id) }, snug = a.widthDp < 375 || a.wide && a.widthDp < 1000) },
         { v, t -> v.bind(t, TurnStore.now()) },
         { id -> if (TurnStore.turns.any { it.id == id }) 1 else -1 })
     private val called = SyncList<Turn, CalledRow>(calledBox, 0, { it.id },

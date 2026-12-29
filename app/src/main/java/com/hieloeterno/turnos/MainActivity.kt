@@ -168,7 +168,7 @@ class MainActivity : Activity() {
             TurnStore.undo(); showSnack(false)
         })
         // El aviso sale arriba, sobre el encabezado: abajo taparía las teclas y las filas
-        root.addView(snack, flp(if (wide) dp(400) else MATCH, WRAP, Gravity.TOP or Gravity.START).apply {
+        root.addView(snack, flp(if (wide) dp(minOf(400, ((widthDp - 96) * 0.519f - 48).toInt())) else MATCH, WRAP, Gravity.TOP or Gravity.START).apply {
             setMargins(dp(if (wide) 96 + 32 else 12), 0, dp(12), 0)
         })
 
