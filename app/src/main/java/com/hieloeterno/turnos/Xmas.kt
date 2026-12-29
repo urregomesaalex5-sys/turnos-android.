@@ -124,14 +124,14 @@ class SnowView(ctx: Context) : View(ctx) {
 class Garland(ctx: Context) : View(ctx) {
     private val d = resources.displayMetrics.density
     private val wire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2E6B45"); style = Paint.Style.STROKE; strokeWidth = 2f * d
+        color = Color.parseColor("#1F5C38"); style = Paint.Style.STROKE; strokeWidth = 2f * d
     }
     private val bulb = Paint(Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#6B6B6B") }
     private val colors = intArrayOf(
-        Color.parseColor("#E53935"), Color.parseColor("#FDD835"),
-        Color.parseColor("#43A047"), Color.parseColor("#1E88E5"), Color.parseColor("#FB8C00")
+        Color.parseColor("#FFF6E0"), Color.parseColor("#FFE03A"),
+        Color.parseColor("#5CE07A"), Color.parseColor("#5CC8FF"), Color.parseColor("#FFA63D")
     )
     private var phase = 0
     private val animate = Theme.animationsOn(ctx)
@@ -157,10 +157,10 @@ class Garland(ctx: Context) : View(ctx) {
             val col = colors[i % colors.size]
             val on = !animate || (i + phase) % 3 != 0
             if (on) {
-                glow.color = col; glow.alpha = 70
+                glow.color = col; glow.alpha = 110
                 c.drawCircle(cx, cy, 8 * d, glow)
             }
-            bulb.color = col; bulb.alpha = if (on) 255 else 110
+            bulb.color = col; bulb.alpha = if (on) 255 else 170
             c.drawRoundRect(cx - 3.5f * d, cy - 4 * d, cx + 3.5f * d, cy + 6 * d, 4 * d, 4 * d, bulb)
             c.drawRect(cx - 2.5f * d, cy - 7 * d, cx + 2.5f * d, cy - 3.5f * d, cap)
         }

@@ -234,7 +234,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     override fun insets(top: Int) {
         if (a.wide) view.setPadding(0, top + dp(10), 0, 0)
         else {
-            heroIn.setPadding(dp(20), dp(12) + top, dp(20), dp(if (xmas) 36 else 20))
+            heroIn.setPadding(dp(20), dp(12) + top, dp(20), dp(if (xmas) 32 else 18))
             slim.setPadding(dp(20), dp(12) + top, dp(20), dp(12))
         }
     }

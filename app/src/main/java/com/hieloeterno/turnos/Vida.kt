@@ -93,6 +93,10 @@ fun Context.chunky(color: Int, radiusDp: Int, depthDp: Int = 4) = Chunky(color, 
 /** Círculos suaves de fondo para los encabezados. */
 class Bolitas(ctx: Context) : View(ctx) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    /** Solo es fondo: toma el tamaño del encabezado, nunca lo agranda. */
+    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(
+        if (MeasureSpec.getMode(w) == MeasureSpec.EXACTLY) MeasureSpec.getSize(w) else 0,
+        if (MeasureSpec.getMode(h) == MeasureSpec.EXACTLY) MeasureSpec.getSize(h) else 0)
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); val m = maxOf(h, 1f)
         fun o(x: Float, y: Float, r: Float, a: Int) { p.alpha = a; c.drawCircle(w * x, h * y, m * r, p) }
@@ -106,10 +110,10 @@ object Nieve {
     fun cap(c: Canvas, w: Float, d: Float, r: Float, seed: Int) {
         val rnd = Random(seed)
         val path = Path().apply {
-            moveTo(r * 0.25f, r * 0.62f)
-            quadTo(r * 0.25f, 0f, r, 0f)
+            moveTo(r * 0.25f, 5 * d)
+            quadTo(r * 0.4f, 0f, r, 0f)
             lineTo(w - r, 0f)
-            quadTo(w - r * 0.25f, 0f, w - r * 0.25f, r * 0.62f)
+            quadTo(w - r * 0.4f, 0f, w - r * 0.25f, 5 * d)
             var x = w - r * 0.25f
             val n = 6
             val step = (w - r * 0.5f) / n
@@ -159,6 +163,10 @@ class Turnito(ctx: Context) : View(ctx) {
         val shake = if (cara == Cara.NERVIOS && anim) sin(t * 22f) * s * 0.008f else 0f
         val squash = if (anim && j < 1f) 1f + 0.10f * sin(j * 2 * PI).toFloat() else 1f
 
+        // Resplandor suave detrás, para que resalte sobre cualquier color
+        dot.color = Color.WHITE
+        dot.alpha = 34; c.drawCircle(cx, height * 0.53f, s * 0.47f, dot)
+        dot.alpha = 40; c.drawCircle(cx, height * 0.53f, s * 0.38f, dot)
         // Sombra
         dot.color = Color.argb(50, 0, 0, 0)
         val sw = s * 0.30f * (1f - up / s * 1.6f)

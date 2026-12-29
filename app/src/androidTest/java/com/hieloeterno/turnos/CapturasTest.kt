@@ -71,8 +71,8 @@ class CapturasTest {
         shot("16-burbuja", 2500)
         val b = dev.wait(Until.findObject(By.descStartsWith("Turnos: ")), 4000)
         assertNotNull("No está la burbuja", b); b.click(); shot("17-panel")
-        dev.findObject(By.descStartsWith("Sacar turno F")).click(); shot("18-panel-saco")
-        dev.findObject(By.textStartsWith("Espera ")).click(); shot("19-panel-espera")
+        dev.wait(Until.findObject(By.descStartsWith("Sacar turno F")), 5000).click(); shot("18-panel-saco")
+        dev.wait(Until.findObject(By.textStartsWith("Espera ")), 5000).click(); shot("19-panel-espera")
         tapText("Calcular"); shot("20-panel-calc")
         ui { a.stopService(Intent(a, BubbleService::class.java)) }
     }
