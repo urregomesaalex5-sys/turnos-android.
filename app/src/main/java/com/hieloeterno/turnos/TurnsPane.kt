@@ -265,7 +265,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         val racha = Racha.hoy()
         pStreak.visibility = if (racha >= 3) View.VISIBLE else View.GONE
         if (racha != lastStreak) { if (racha > lastStreak && lastStreak >= 0) pStreak.pop(1.3f); lastStreak = racha }
-        pStreak.text = "Racha de $racha"
+        pStreak.text = if (a.tight) "x$racha" else "Racha de $racha"
         pStreak.setTextColor(Col.DARK_INK)
         pStreak.background = rounded(Color.parseColor("#FFD23F"), dp(14).toFloat())
         slimInfo.text = "${waiting.size} en espera" + if (late > 0) " · $late ${if (late == 1) "vencido" else "vencidos"}" else ""

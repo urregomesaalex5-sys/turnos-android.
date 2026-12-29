@@ -286,6 +286,7 @@ class CallBar(ctx: Context, private val compact: Boolean, onCall: () -> Unit) : 
         c.addView(title); c.addView(sub, lp(WRAP, WRAP).top(ctx.dp(1)))
         addView(c, lp(0, WRAP, 1f))
         addView(arrow)
+        clipToPadding = false
         pressFeedback(this, 0.98f)
         setOnClickListener { it.tap(); onCall() }
     }
