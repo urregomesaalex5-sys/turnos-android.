@@ -44,6 +44,9 @@ data class Level(
 )
 
 /** Resumen de un día: total de turnos y cuántos con 15 min o menos. src = "app" o "reporte" (oficial). */
+/** Total de un mes corregido a mano: vale hasta [hasta] (yyyy-MM-dd); los días siguientes se siguen sumando. */
+data class MonthFix(val total: Int, val ok: Int, val hasta: String)
+
 data class DaySum(val total: Int, val ok: Int, val src: String) {
     val pct: Double? get() = if (total == 0) null else ok * 100.0 / total
     val official: Boolean get() = src == "reporte"
@@ -119,6 +122,9 @@ object TurnStore {
     /** fecha (yyyy-MM-dd) → resumen. Lo oficial del reporte manda sobre lo de la app. */
     val resumen = mutableMapOf<String, DaySum>()
     private var resumenListener: ValueEventListener? = null
+    /** mes (yyyy-MM) → total corregido a mano. */
+    val meses = mutableMapOf<String, MonthFix>()
+    private var mesesListener: ValueEventListener? = null
 
     // ---------- Deshacer ----------
     var undoLabel: String? = null
@@ -142,6 +148,7 @@ object TurnStore {
         loaded = true
         setupCloud(ctx.applicationContext)
         loadResumenLocal()
+        loadMeses()
         prefs.getString("office", null)?.let { if (cloudAvailable) connect(it) }
         seedReport()
         checkDay()
@@ -305,6 +312,9 @@ object TurnStore {
         val rl = resumenListener
         if (o != null && rl != null) { o.child("resumen").removeEventListener(rl); o.child("resumen").keepSynced(false) }
         resumenListener = null
+        val ml = mesesListener
+        if (o != null && ml != null) { o.child("meses").removeEventListener(ml); o.child("meses").keepSynced(false) }
+        mesesListener = null
         officeRef = null; dayRef = null; dayListener = null; lettersListener = null
         if (!keepCode) {
             office = null
@@ -781,6 +791,56 @@ object TurnStore {
         }
         r.addValueEventListener(l)
         resumenListener = l
+        attachMeses(o)
+    }
+
+    private fun attachMeses(o: DatabaseReference) {
+        val r = o.child("meses")
+        r.keepSynced(true)
+        var first = true
+        val l = object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                val cloud = mutableMapOf<String, MonthFix>()
+                for (c in s.children) {
+                    val k = c.key ?: continue
+                    val t = (c.child("t").getValue(Long::class.java) ?: 0L).toInt()
+                    if (t <= 0) continue
+                    cloud[k] = MonthFix(t, (c.child("ok").getValue(Long::class.java) ?: 0L).toInt(), c.child("hasta").getValue(String::class.java) ?: "$k-31")
+                }
+                if (first) {
+                    first = false
+                    val up = meses.filter { it.key !in cloud }
+                    if (up.isNotEmpty()) { r.updateChildren(up.mapValues { fixMap(it.value) }); cloud.putAll(up) }
+                }
+                meses.clear(); meses.putAll(cloud)
+                saveMeses(); emit()
+            }
+            override fun onCancelled(e: DatabaseError) {}
+        }
+        r.addValueEventListener(l)
+        mesesListener = l
+    }
+
+    private fun fixMap(m: MonthFix) = mapOf("t" to m.total, "ok" to m.ok, "hasta" to m.hasta)
+    private fun saveMeses() {
+        if (!::prefs.isInitialized) return
+        val o = JSONObject()
+        for ((k, v) in meses) o.put(k, JSONObject(fixMap(v)))
+        prefs.edit().putString("meses", o.toString()).apply()
+    }
+    private fun loadMeses() {
+        try {
+            val o = JSONObject(prefs.getString("meses", null) ?: return)
+            for (k in o.keys()) { val v = o.getJSONObject(k); meses[k] = MonthFix(v.getInt("t"), v.getInt("ok"), v.getString("hasta")) }
+        } catch (_: Exception) {}
+    }
+
+    /** Corrige el total de un mes; con null vuelve a sumar sus días. */
+    fun setMonth(ym: String, m: MonthFix?) {
+        if (m == null) meses.remove(ym) else meses[ym] = m.copy(ok = m.ok.coerceIn(0, m.total))
+        saveMeses()
+        officeRef?.child("meses")?.child(ym)?.setValue(meses[ym]?.let { fixMap(it) })
+        emit()
     }
 
     /** Guarda el resumen de hoy calculado por la app (si no hay dato oficial de hoy). */
@@ -842,14 +902,15 @@ object TurnStore {
 
     /** Total del mes (yyyy-MM): suma de todos sus días. */
     fun monthSum(ym: String): DaySum {
-        val dates = (resumen.keys + day).filter { it.startsWith(ym) }.toSet()
-        var t = 0; var ok = 0
+        val fix = meses[ym]
+        val dates = (resumen.keys + day).filter { it.startsWith(ym) && (fix == null || it > fix.hasta) }.toSet()
+        var t = fix?.total ?: 0; var ok = fix?.ok ?: 0
         for (dt in dates) daySum(dt)?.let { t += it.total; ok += it.ok }
         return DaySum(t, ok, "app")
     }
 
     fun monthsWithData(): List<String> =
-        ((resumen.keys + day).map { it.substring(0, 7) }).toSortedSet().toList()
+        ((resumen.keys + day).map { it.substring(0, 7) } + meses.keys).toSortedSet().toList()
 
     private fun sumMap(d: DaySum) = mapOf("t" to d.total, "ok" to d.ok, "src" to d.src)
 

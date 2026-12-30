@@ -49,6 +49,9 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             TurnStore.checkDay()
+            // A medianoche puede empezar otra fecha especial
+            Theme.refresh(this@MainActivity)
+            if (Theme.deco !== shownDeco) { recreate(); return }
             if (!BubbleService.running) Alerts.check(this@MainActivity)
             render()
             handler.postDelayed(this, 5_000)
@@ -72,6 +75,7 @@ class MainActivity : Activity() {
     private var topInset = 0
     private var keyboard = false
     private var pendingBubble = false
+    private var shownDeco: Deco? = null
     private var shownUndo = 0
     private var hitDay: Boolean? = null
     private var hitMonth: Boolean? = null
@@ -83,6 +87,7 @@ class MainActivity : Activity() {
         if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         TurnStore.init(this)
         Theme.load(this)
+        shownDeco = Theme.deco
         shownUndo = TurnStore.undoVersion
         wide = widthDp >= 720 && resources.configuration.screenHeightDp >= 480
         pendingBubble = savedInstanceState?.getBoolean("burbuja") ?: false

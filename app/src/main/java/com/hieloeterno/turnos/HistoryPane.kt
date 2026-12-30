@@ -30,7 +30,6 @@ class HistoryPane(a: MainActivity) : Pane(a) {
     private var selected = TurnStore.day
     private var monthSel = TurnStore.day.substring(0, 7)
     private var yearSel = TurnStore.day.substring(0, 4)
-    private var formDate = TurnStore.day
     private var loaded = 0L
     private var drawn: Any? = null
 
@@ -62,12 +61,6 @@ class HistoryPane(a: MainActivity) : Pane(a) {
     private val monthTail = note()
     private val monthTable = a.column()
     private val monthFoot = a.label("", 14f, Col.MUTE)
-    private val formBtn = a.softBtn("") { pickDate() }
-    private val formTotal = a.field("Turnos")
-    private val formOk = a.field("15 min o menos")
-    private val formClear = a.softBtn("Quitar el dato oficial") {
-        TurnStore.clearOfficial(formDate); a.toast("Dato oficial quitado"); force()
-    }
     // Año
     private val yearChart = BarChart(a).apply { heightDp = 220 }; private val yearNote = note()
     private val yearTable = a.column()
@@ -106,20 +99,16 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         put(1, m)
         trend.onPick = { i -> trendDates.getOrNull(i)?.let { selected = it; mode = 0; force(); page.scroll.scrollTo(0, 0) } }
         put(1, card("¿Cómo nos fue los últimos días?", "Nivel de servicio. Toca un día para verlo", trend, trendNote))
-        put(1, card("Día por día", "Igual que el reporte oficial", monthTable, monthFoot), true)
+        put(1, card("Día por día", "Toca un día o el total para corregirlo", monthTable, monthFoot), true)
         val f = a.column()
-        f.addView(formBtn, lp(MATCH, WRAP))
-        val fr = LinearLayout(a)
-        fr.addView(formTotal, lp(0, WRAP, 1f).apply { marginEnd = dp(8) }); fr.addView(formOk, lp(0, WRAP, 1.2f))
-        f.addView(fr, lp(MATCH, WRAP).top(dp(8)))
-        f.addView(a.mainBtn("Guardar") { saveOfficial() }, lp(MATCH, WRAP).top(dp(8)))
-        f.addView(formClear, lp(MATCH, WRAP).top(dp(8)))
-        put(1, card("Cargar un día del reporte oficial", "Ese dato reemplaza al que calculó la app", f, null))
+        f.addView(a.mainBtn("Corregir el total del mes") { editMonth(monthSel) }, lp(MATCH, WRAP))
+        f.addView(a.softBtn("Cargar o corregir un día") { pickDate { editDay(it) } }, lp(MATCH, WRAP).top(dp(8)))
+        put(1, card("Corregir con el reporte oficial", "También puedes tocar cualquier día o el total en la tabla", f, null))
 
         // ---- Año ----
         yearChart.onPick = { i -> monthSel = "$yearSel-%02d".format(i + 1); mode = 1; force(); page.scroll.scrollTo(0, 0) }
         put(2, card("¿Cómo nos va en el año?", "Nivel de servicio de cada mes. Toca un mes para verlo", yearChart, yearNote))
-        put(2, card("Mes por mes", "Se va guardando solo", yearTable, null), true)
+        put(2, card("Mes por mes", "Se guarda solo. Toca un mes para corregirlo", yearTable, null), true)
     }
 
     private fun put(g: Int, v: View, second: Boolean = false) { groups[g].add(v); page.card(v, second) }
@@ -161,7 +150,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         }
         // Los datos viejos no cambian: solo se redibuja si llegó o salió algo de hoy.
         val lv = TurnStore.level()
-        val key = listOf(mode, selected, monthSel, yearSel, formDate, days.size, lv.total, lv.ok, TurnStore.turns.size, TurnStore.day,
+        val key = listOf(mode, selected, monthSel, yearSel, TurnStore.meses.hashCode(), days.size, lv.total, lv.ok, TurnStore.turns.size, TurnStore.day,
             TurnStore.resumen.hashCode(), Goal.get(a), MonthGoal.get(a))
         if (key == drawn) return
         drawn = key
@@ -327,11 +316,13 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         for (dt in dates.sortedDescending()) {
             val ds = TurnStore.daySum(dt) ?: continue
             if (!ds.official) app = true
-            monthTable.addView(tableRow(listOf(dayShort(dt) + if (ds.official) "" else " *", MonthGoal.fmtN(ds.total), MonthGoal.fmtN(ds.ok), pctText(ds.pct)), 0, ds.pct))
+            monthTable.addView(tableRow(listOf(dayShort(dt) + if (ds.official) "" else " *", MonthGoal.fmtN(ds.total), MonthGoal.fmtN(ds.ok), pctText(ds.pct)), 0, ds.pct) { editDay(dt) })
         }
-        monthTable.addView(tableRow(listOf("Total", MonthGoal.fmtN(sum.total), MonthGoal.fmtN(sum.ok), pctText(sum.pct)), 2, sum.pct))
-        monthFoot.text = if (app) "* Calculado por la app, sin dato oficial" else ""
-        monthFoot.visibility = if (app) View.VISIBLE else View.GONE
+        monthTable.addView(tableRow(listOf(if (TurnStore.meses[monthSel] != null) "Total **" else "Total", MonthGoal.fmtN(sum.total), MonthGoal.fmtN(sum.ok), pctText(sum.pct)), 2, sum.pct) { editMonth(monthSel) })
+        val fix = TurnStore.meses[monthSel]
+        monthFoot.text = listOfNotNull(if (app) "* Calculado por la app, sin dato oficial" else null,
+            fix?.let { "** Total corregido a mano hasta el ${longDay(it.hasta).lowercase()}. Por eso puede no coincidir con la suma de los días." }).joinToString("\n")
+        monthFoot.visibility = if (monthFoot.text.isEmpty()) View.GONE else View.VISIBLE
 
         // Últimos 14 días con datos de ese mes hacia atrás
         val goal = Goal.get(a)
@@ -345,22 +336,20 @@ class HistoryPane(a: MainActivity) : Pane(a) {
             val best = known.maxByOrNull { it.second }!!
             "Se cumplió la meta del día ${known.count { it.second + 1e-9 >= goal }} de ${known.size} días.\nEl mejor: ${dayLabel(best.first).lowercase()}, con ${Math.round(best.second)}\u00A0%."
         }
-
-        formBtn.text = longDay(formDate)
-        formClear.visibility = if (TurnStore.resumen[formDate]?.official == true) View.VISIBLE else View.GONE
     }
 
-    private fun tableRow(cells: List<String>, kind: Int, pct: Double? = null): View {
+    private fun tableRow(cells: List<String>, kind: Int, pct: Double? = null, onTap: (() -> Unit)? = null): View {
         // kind: 0 = fila, 1 = encabezado, 2 = total
-        val w = listOf(1.35f, 0.9f, 1f, 1.2f)
+        val w = listOf(1.2f, 0.85f, 1.05f, 1.35f)
         val r = a.row().apply { minimumHeight = dp(if (kind == 1) 32 else 44) }
         cells.forEachIndexed { i, t ->
             val level = i == 3 && kind != 1
-            val tv = a.label(t, if (kind == 1) 14f else 16f, if (kind == 1) Col.MUTE else if (level) levelColor(pct) else Col.INK, if (kind == 2 || level) SEMI else REG)
+            val tv = a.label(t, if (kind == 1) (if (a.wide) 13f else 14f) else if (a.widthDp in 720..999) 15f else 16f, if (kind == 1) Col.MUTE else if (level) levelColor(pct) else Col.INK, if (kind == 2 || level) SEMI else REG)
             tv.gravity = if (i == 0) Gravity.START else Gravity.END
             tv.maxLines = 1
             r.addView(tv, lp(0, WRAP, w[i]))
         }
+        if (onTap != null) { r.background = a.touch(Color.TRANSPARENT, 12); r.setOnClickListener { it.tap(); onTap() } }
         if (kind == 0) return r
         // Raya debajo del encabezado y encima del total
         return a.column().apply {
@@ -383,7 +372,7 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         yearTable.removeAllViews()
         yearTable.addView(tableRow(listOf("Mes", "Turnos", "A tiempo", "Nivel"), 1))
         sums.forEachIndexed { k, s ->
-            if (s.total > 0) yearTable.addView(tableRow(listOf(MonthGoal.monthName("$yearSel-%02d".format(k + 1)), MonthGoal.fmtN(s.total), MonthGoal.fmtN(s.ok), pctText(s.pct)), 0, s.pct))
+            if (s.total > 0) yearTable.addView(tableRow(listOf(MonthGoal.monthName("$yearSel-%02d".format(k + 1)), MonthGoal.fmtN(s.total), MonthGoal.fmtN(s.ok), pctText(s.pct)), 0, s.pct) { editMonth("$yearSel-%02d".format(k + 1)) })
         }
         val t = sums.sumOf { it.total }; val ok = sums.sumOf { it.ok }
         val tp = if (t == 0) null else ok * 100.0 / t
@@ -399,30 +388,77 @@ class HistoryPane(a: MainActivity) : Pane(a) {
 
     // ---------------- Reporte oficial ----------------
 
-    private fun pickDate() {
+    private fun pickDate(from: String = TurnStore.day, done: (String) -> Unit) {
         val c = Calendar.getInstance()
-        try { c.time = iso.parse(formDate)!! } catch (_: Exception) {}
+        try { c.time = iso.parse(from)!! } catch (_: Exception) {}
         DatePickerDialog(a,
             if (Theme.dark) android.R.style.Theme_DeviceDefault_Dialog_Alert else android.R.style.Theme_DeviceDefault_Light_Dialog_Alert,
-            { _, y, m, d ->
-                formDate = "%04d-%02d-%02d".format(y, m + 1, d)
-                val o = TurnStore.resumen[formDate]?.takeIf { it.official }
-                formTotal.setText(o?.total?.toString() ?: ""); formOk.setText(o?.ok?.toString() ?: "")
-                force()
-            }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
+            { _, y, m, d -> done("%04d-%02d-%02d".format(y, m + 1, d)) },
+            c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
     }
 
-    private fun saveOfficial() {
-        val t = formTotal.text.toString().trim().toIntOrNull()
-        val ok = formOk.text.toString().trim().toIntOrNull()
-        if (t == null || t <= 0 || ok == null || ok < 0 || ok > t) {
-            a.toast("Escribe los turnos y cuántos fueron de 15 min o menos (no puede ser más que el total)")
-            return
+    /** Ventana para escribir turnos y cuántos fueron a tiempo (o el %). */
+    private fun editReport(title: String, help: String, now: DaySum?, extra: View?, clear: Pair<String, () -> Unit>?, save: (Int, Int) -> Unit) {
+        val box = a.column().apply { setPadding(dp(24), dp(8), dp(24), dp(4)) }
+        box.addView(a.label(help, 15f, Col.MUTE))
+        fun input(name: String, f: android.widget.EditText) {
+            box.addView(a.label(name, 14f, Col.INK, SEMI), lp(MATCH, WRAP).apply { topMargin = dp(14); bottomMargin = dp(5) })
+            box.addView(f, lp(MATCH, WRAP))
         }
-        TurnStore.setOfficial(formDate, t, ok)
-        formTotal.setText(""); formOk.setText("")
-        a.toast("Guardado: ${longDay(formDate)}, ${pctText(ok * 100.0 / t)}")
-        load()
+        val total = a.field("Ej. 254").apply { if (now != null && now.total > 0) setText("${now.total}") }
+        val ok = a.field("Ej. 236").apply { if (now != null && now.total > 0) setText("${now.ok}") }
+        val pct = a.field("Ej. 92,91", android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            .apply { keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,") }
+        input("Total de turnos", total)
+        input("De 15 minutos o menos", ok)
+        input("O, si solo tienes el %, escríbelo aquí", pct)
+        if (extra != null) box.addView(extra, lp(MATCH, WRAP).top(dp(14)))
+        val dlg = a.dialog().setTitle(title).setView(android.widget.ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Guardar", null).setNegativeButton("Cancelar", null)
+            .apply { if (clear != null) setNeutralButton(clear.first) { _, _ -> clear.second(); force() } }
+            .create()
+        dlg.setOnShowListener {
+            // Si algo está mal escrito, la ventana no se cierra y no se pierde lo digitado
+            dlg.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val t = total.text.toString().trim().toIntOrNull()
+                val p = pct.text.toString().trim().replace(",", ".")
+                val n = if (p.isEmpty()) ok.text.toString().trim().toIntOrNull() else p.toDoubleOrNull()?.takeIf { v -> v in 0.0..100.0 }?.let { v -> Math.round((t ?: 0) * v / 100).toInt() }
+                when {
+                    t == null || t <= 0 -> a.toast("Escribe el total de turnos")
+                    n == null || n < 0 || n > t -> a.toast("Los de 15 min o menos no pueden ser más que el total, y el % va de 0 a 100")
+                    else -> { save(t, n); dlg.dismiss(); a.toast("Guardado: ${pctText(n * 100.0 / t)}"); load() }
+                }
+            }
+        }
+        dlg.show()
+    }
+
+    private fun editDay(d: String) {
+        val off = TurnStore.resumen[d]?.official == true
+        editReport(longDay(d), "Este dato reemplaza al que calculó la app para ese día.", TurnStore.daySum(d), null,
+            if (off) "Quitar" to { TurnStore.clearOfficial(d); a.toast("Vuelve a valer lo que calculó la app") } else null) { t, ok -> TurnStore.setOfficial(d, t, ok) }
+    }
+
+    private fun editMonth(ym: String) {
+        val current = ym == TurnStore.day.substring(0, 7)
+        val last = java.time.YearMonth.parse(ym).atEndOfMonth().toString()
+        // En el mes en curso, lo normal es que el reporte llegue hasta ayer
+        val ayer = java.time.LocalDate.parse(TurnStore.day).minusDays(1).toString()
+        var hasta = TurnStore.meses[ym]?.hasta?.takeIf { !current } ?: if (current && ayer.startsWith(ym)) ayer else if (current) TurnStore.day else last
+        lateinit var b: android.widget.Button
+        fun txt() = "El total va hasta el ${longDay(hasta).lowercase()}"
+        b = a.softBtn(txt()) { pickDate(hasta) { if (it.startsWith(ym)) { hasta = it; b.text = txt() } else a.toast("Escoge un día de ${MonthGoal.monthName(ym).lowercase()}") } }
+        b.textSize = 15f
+        val shown = if (current) {
+            // Lo que va hasta esa fecha, sin contar lo que se sumará después
+            val s = TurnStore.monthSum(ym); val h = TurnStore.daySum(TurnStore.day)
+            if (hasta < TurnStore.day && h != null) DaySum(s.total - h.total, s.ok - h.ok, "app") else s
+        } else TurnStore.monthSum(ym)
+        editReport("${MonthGoal.monthName(ym)} de ${ym.substring(0, 4)}",
+            if (current) "Pon el total del reporte. Los días que siguen se van sumando solos." else "Pon el total del mes como sale en el reporte.",
+            shown, if (current) b else null,
+            if (TurnStore.meses[ym] != null) "Quitar" to { TurnStore.setMonth(ym, null); a.toast("El mes vuelve a sumar sus días") } else null
+        ) { t, ok -> TurnStore.setMonth(ym, MonthFix(t, ok, hasta)) }
     }
 
     // ---------------- Fechas ----------------

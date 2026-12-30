@@ -157,8 +157,12 @@ class BarChart(ctx: Context) : View(ctx) {
             num.alpha = 255
             num.color = if (inside) (if (colors.getOrElse(i) { 0 } == Col.WARN_FILL || Theme.dark && colors.getOrElse(i) { 0 } == Col.OK_FILL) Col.DARK_INK else android.graphics.Color.WHITE) else Col.INK
             num.alpha = (255 * g * g).toInt()
+            // Si no cabe a lo ancho ("100"), se achica
+            val base = num.textSize; val tw = num.measureText(t)
+            if (inside && tw > slot * 0.70f) num.textSize = base * slot * 0.70f / tw
             // Dentro va cerca de la base: así la raya de la meta nunca lo cruza
             c.drawText(t, left + slot * (i + 0.5f), if (inside) bottom - 9 * d else y(v) - 6 * d, num)
+            num.textSize = base
         }
     }
 }

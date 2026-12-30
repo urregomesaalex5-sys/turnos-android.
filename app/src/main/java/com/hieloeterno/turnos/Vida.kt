@@ -47,8 +47,9 @@ object Paleta {
     val tabs = listOf("#E0263A", "#7A3FF2", "#1673F0", "#E0307F").map { Color.parseColor(it) }
     private val tabs2 = listOf("#FF6A3D", "#C04BE8", "#12A5D8", "#FF7A59").map { Color.parseColor(it) }
     fun header(i: Int): IntArray = when {
+        Theme.dark && i == 0 && Theme.deco != null -> Theme.deco!!.header.map { mix(it, Color.BLACK, 0.3f) }.toIntArray()
         Theme.dark -> intArrayOf(mix(tabs[i], Color.BLACK, 0.35f), mix(tabs2[i], Color.BLACK, 0.45f))
-        i == 0 && Theme.xmas -> intArrayOf(Color.parseColor("#C4122F"), Color.parseColor("#E8443A"))
+        i == 0 && Theme.deco != null -> Theme.deco!!.header
         else -> intArrayOf(tabs[i], tabs2[i])
     }
 }
@@ -106,6 +107,7 @@ class Bolitas(ctx: Context) : View(ctx) {
 
 /** Montoncito de nieve sobre el borde de arriba de una tecla. */
 object Nieve {
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.parseColor("#BCD3EC") }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     fun cap(c: Canvas, w: Float, d: Float, r: Float, seed: Int) {
         val rnd = Random(seed)
@@ -127,8 +129,10 @@ object Nieve {
         }
         p.color = Color.parseColor("#C9DCF2")
         c.save(); c.translate(0f, 1.3f * d); c.drawPath(path, p); c.restore()
-        p.color = Color.WHITE
+        p.color = Color.parseColor("#F7FBFF")
         c.drawPath(path, p)
+        edge.strokeWidth = 1.2f * d
+        c.drawPath(path, edge)
     }
 }
 
@@ -237,7 +241,7 @@ class Turnito(ctx: Context) : View(ctx) {
             val g = (t % 1.6f) / 1.6f
             c.drawOval(cx + s * 0.27f, top + s * 0.03f + g * s * 0.12f, cx + s * 0.315f, top + s * 0.10f + g * s * 0.12f, dot)
         }
-        if (Theme.xmas) gorro(c, cx - s * 0.05f, top + s * 0.015f, s)
+        Dibujo.gorro(c, Theme.gorro, cx - s * 0.03f, top + s * 0.015f, s)
         c.restore()
 
         if (cara == Cara.DORMIDO) for (i in 0..2) {
@@ -246,17 +250,6 @@ class Turnito(ctx: Context) : View(ctx) {
             c.drawText("z", cx + s * (0.24f + 0.14f * g), s * (0.36f - 0.26f * g), z)
         }
         if (anim && isShown) postInvalidateDelayed(if (j < 1f) 16 else 45)
-    }
-
-    private fun gorro(c: Canvas, x: Float, y: Float, s: Float) {
-        dot.color = Color.parseColor("#E53935")
-        c.drawPath(Path().apply {
-            moveTo(x - s * 0.17f, y); cubicTo(x - s * 0.12f, y - s * 0.24f, x + s * 0.10f, y - s * 0.30f, x + s * 0.25f, y - s * 0.13f)
-            cubicTo(x + s * 0.14f, y - s * 0.17f, x + s * 0.17f, y - s * 0.06f, x + s * 0.17f, y); close()
-        }, dot)
-        dot.color = Color.WHITE
-        c.drawRoundRect(x - s * 0.20f, y - s * 0.035f, x + s * 0.20f, y + s * 0.04f, s * 0.04f, s * 0.04f, dot)
-        c.drawCircle(x + s * 0.255f, y - s * 0.12f, s * 0.045f, dot)
     }
 
     override fun onVisibilityChanged(v: View, vis: Int) { super.onVisibilityChanged(v, vis); if (vis == VISIBLE) invalidate() }

@@ -23,7 +23,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     }
 
     private val dp = { v: Int -> a.dp(v) }
-    private val xmas = Theme.xmas
+    private val deco = Theme.deco
 
     // Encabezado
     private val hero = FrameLayout(a)
@@ -94,7 +94,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         }
         hero.clipToOutline = true
         hero.addView(Bolitas(a), flp(MATCH, MATCH))
-        if (xmas) hero.addView(SnowView(a), flp(MATCH, MATCH))
+        deco?.let { hero.addView(Lluvia(a, it), flp(MATCH, MATCH)) }
 
         // Arriba: el %, Turnito y los botones redondos
         val top = a.row()
@@ -123,10 +123,10 @@ class TurnsPane(a: MainActivity) : Pane(a) {
         heroIn.addView(goalLine, lp(MATCH, WRAP).top(dp(7)))
         for (v in listOf(pWait, pLate, pStreak)) pills.addView(v, lp(WRAP, WRAP).apply { marginEnd = dp(7) })
         heroIn.addView(pills, lp(MATCH, WRAP).top(dp(10)))
-        heroIn.setPadding(dp(20), dp(16), dp(20), dp(if (xmas) 34 else 20))
+        heroIn.setPadding(dp(20), dp(16), dp(20), dp(if (deco != null) 36 else 20))
         heroIn.setOnClickListener { a.select(1) }
         hero.addView(heroIn, flp(MATCH, WRAP))
-        if (xmas) hero.addView(Garland(a), flp(MATCH, WRAP, Gravity.BOTTOM))
+        deco?.let { hero.addView(Tira(a, it), flp(MATCH, WRAP, Gravity.BOTTOM)) }
         return hero
     }
 
@@ -234,7 +234,7 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     override fun insets(top: Int) {
         if (a.wide) view.setPadding(0, top + dp(10), 0, 0)
         else {
-            heroIn.setPadding(dp(20), dp(12) + top, dp(20), dp(if (xmas) 32 else 18))
+            heroIn.setPadding(dp(20), dp(12) + top, dp(20), dp(if (deco != null) 36 else 18))
             slim.setPadding(dp(20), dp(12) + top, dp(20), dp(12))
         }
     }
@@ -297,10 +297,8 @@ class TurnsPane(a: MainActivity) : Pane(a) {
     private var lastStreak = -1
     private fun greeting(): String {
         val c = java.util.Calendar.getInstance()
-        val m = c.get(java.util.Calendar.MONTH); val d = c.get(java.util.Calendar.DAY_OF_MONTH)
         return when {
-            m == 11 && d == 31 || m == 0 && d <= 2 -> "¡Feliz año nuevo!"
-            xmas -> "¡Felices fiestas!"
+            deco != null -> deco.saludoHoy(java.time.LocalDate.now())
             c.get(java.util.Calendar.HOUR_OF_DAY) < 12 -> "¡Buenos días!"
             c.get(java.util.Calendar.HOUR_OF_DAY) < 18 -> "¡Buenas tardes!"
             else -> "¡Buenas noches!"

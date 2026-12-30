@@ -37,8 +37,19 @@ class CapturasTest {
     private fun <T> ui(f: () -> T): T { var r: T? = null; ins.runOnMainSync { r = f() }; @Suppress("UNCHECKED_CAST") return r as T }
     private fun up(n: Int = 1) { repeat(n) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 7 / 10, dev.displayWidth / 4, dev.displayHeight * 3 / 10, 24) } }
 
+    /** Una captura por decoración. */
+    @Test fun decoraciones() {
+        Demo.seed(ctx, listOf(11.5, 8.0, 3.4), deco = "off")
+        for (k in Decos.todas) {
+            ctx.getSharedPreferences("turnos", 0).edit().putString("deco", k.id).commit()
+            val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+            shot("d-" + k.id, 1300)
+            ins.runOnMainSync { a.finish() }
+        }
+    }
+
     @Test fun recorrido() {
-        Demo.seed(ctx, listOf(17.2, 11.5, 8.0, 6.1, 3.4, 1.0, 0.2), dark = args.getString("dark") ?: "off", xmas = args.getString("xmas") ?: "on")
+        Demo.seed(ctx, listOf(17.2, 11.5, 8.0, 6.1, 3.4, 1.0, 0.2), dark = args.getString("dark") ?: "off", deco = args.getString("deco") ?: "navidad", muchas = args.getString("muchas") == "si")
         val a = ins.startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
         shot("01-turnos", 3000)
         // Sacar un turno tocando la tecla T
@@ -58,10 +69,10 @@ class CapturasTest {
         tap("Nivel"); shot("06-nivel"); up(2); shot("07-nivel2")
         tap("Historial"); shot("08-dia", 2500); up(); shot("09-dia2"); up(2); shot("10-dia3", 1800)
         repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
-        tapText("Mes"); shot("11-mes", 1800); up(2); shot("12-mes2")
+        tapText("Mes"); shot("11-mes", 1800); up(2); shot("12-mes2"); tapText("Corregir el total del mes"); shot("12b-editar"); dev.pressBack(); dev.pressBack(); Thread.sleep(500)
         repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Año"); shot("13-anio", 1800)
-        tap("Ajustes"); shot("14-ajustes")
+        tap("Ajustes"); shot("14-ajustes"); tapText("Escoger decoración"); shot("14b-deco"); dev.pressBack()
         tap("Turnos"); Thread.sleep(400)
         if (dev.findObject(By.text("Ajustar")) == null) repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Ajustar"); shot("15-letras"); dev.pressBack(); dev.pressBack()

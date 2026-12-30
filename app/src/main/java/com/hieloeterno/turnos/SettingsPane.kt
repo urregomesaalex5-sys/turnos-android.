@@ -18,7 +18,6 @@ class SettingsPane(a: MainActivity) : Pane(a) {
         if (on) Sound.play(a, false, force = true)
         render()
     }
-    private val xmas = sw("Decoración navideña", "Nieve, luces y gorro. Se pone sola del 1 de diciembre al 6 de enero.", R.drawable.ic_ticket, "#12905A") { Theme.toggle(a); a.recreate() }
     private val modes = listOf("auto", "off", "on")
     private val look = Segment(a) { Theme.setDarkMode(a, modes[it]); a.recreate() }
 
@@ -55,12 +54,25 @@ class SettingsPane(a: MainActivity) : Pane(a) {
 
     init {
         val b = a.column(18).apply { soft(); setPadding(dp(18), dp(8), dp(18), dp(8)) }
-        b.addView(bubble.box); b.addView(sound.box); b.addView(xmas.box)
+        b.addView(bubble.box); b.addView(sound.box)
         page.card(b)
 
         val l = a.cardBox("Apariencia", "Automática sigue lo que tenga puesto el equipo.", R.drawable.ic_moon, Paleta.tabs[1])
         l.addView(look, lp(MATCH, WRAP).top(dp(12)))
         page.card(l)
+
+        val k = a.cardBox("Decoración", "La app se viste sola en las fechas de Colombia. También puedes escoger una a mano.", R.drawable.ic_star, android.graphics.Color.parseColor("#D9560B"))
+        val kr = a.row()
+        kr.addView(Muestra(a, Theme.deco), lp(dp(52), dp(52)))
+        val kc = a.column()
+        val hoy = java.time.LocalDate.now()
+        val modo = Theme.decoMode(a)
+        kc.addView(a.label(Theme.deco?.nombre ?: if (modo == "off") "Sin decoración" else "Hoy no hay fecha especial", 18f, Col.INK, SEMI))
+        kc.addView(a.label(if (modo == "auto") Decos.siguiente(hoy)?.let { "Sigue: ${it.first.nombre}, el ${it.second.dayOfMonth} de ${Decos.mes(it.second)}" } ?: "" else if (modo == "off") "Apagada" else "Puesta a mano: se queda hasta que la cambies", 14f, Col.MUTE), lp(WRAP, WRAP).top(dp(3)))
+        kr.addView(kc, lp(0, WRAP, 1f).apply { marginStart = dp(14) })
+        k.addView(kr, lp(MATCH, WRAP).top(dp(14)))
+        k.addView(a.mainBtn("Escoger decoración") { chooseDeco() }, lp(MATCH, WRAP).top(dp(14)))
+        page.card(k)
 
         val s = a.cardBox("Tablets sincronizadas", null, R.drawable.ic_tablet, Paleta.tabs[2])
         s.addView(syncState, lp(MATCH, WRAP).top(dp(10)))
@@ -85,12 +97,36 @@ class SettingsPane(a: MainActivity) : Pane(a) {
         page.card(a.label("Turnos $v", 14f, Col.MUTE).apply { setPadding(dp(4), 0, 0, 0) }, second = true)
     }
 
+    private fun chooseDeco() {
+        val box = a.column().apply { setPadding(dp(16), dp(4), dp(16), dp(8)) }
+        lateinit var dlg: android.app.AlertDialog
+        val modo = Theme.decoMode(a)
+        val hoy = java.time.LocalDate.now()
+        fun add(id: String, name: String, sub: String, k: Deco?) {
+            val r = a.row().apply { setPadding(dp(10), dp(8), dp(10), dp(8)); background = a.touch(if (id == modo) Col.FIELD else android.graphics.Color.TRANSPARENT, 16) }
+            r.addView(Muestra(a, k), lp(dp(46), dp(46)))
+            val c = a.column()
+            c.addView(a.label(name, 17f, Col.INK, SEMI)); c.addView(a.label(sub, 14f, Col.MUTE), lp(WRAP, WRAP).top(dp(2)))
+            r.addView(c, lp(0, WRAP, 1f).apply { marginStart = dp(14) })
+            if (id == modo) r.addView(a.icon(R.drawable.ic_check, Col.ACC_TEXT, 26))
+            r.setOnClickListener { it.tap(); dlg.dismiss(); Theme.setDeco(a, id); a.recreate() }
+            box.addView(r, lp(MATCH, WRAP).apply { bottomMargin = dp(4) })
+        }
+        add("auto", "Automática", "Cambia sola según la fecha", Decos.para(hoy))
+        add("off", "Sin decoración", "Solo los colores de siempre", null)
+        // Primero las que vienen más pronto
+        Decos.todas.sortedBy { k ->
+            (0..1).flatMap { k.cuando(hoy.year + it) }.filter { it.second >= hoy }.minOfOrNull { it.first.toEpochDay() } ?: Long.MAX_VALUE
+        }.forEach { k -> add(k.id, k.nombre, Decos.fechas(k, if (k.cuando(hoy.year).any { it.second >= hoy }) hoy.year else hoy.year + 1), k) }
+        dlg = a.dialog().setTitle("Decoración").setView(android.widget.ScrollView(a).apply { addView(box) }).setNegativeButton("Cancelar", null).create()
+        dlg.show()
+    }
+
     override fun insets(top: Int) = page.insets(top)
 
     override fun render() {
         bubble.s.isChecked = BubbleService.running
         sound.s.isChecked = Sound.on(a)
-        xmas.s.isChecked = Theme.xmas
         look.set(listOf("Automática", "Clara", "Oscura"), modes.indexOf(Theme.darkMode(a)).coerceAtLeast(0))
         val off = TurnStore.office
         val can = TurnStore.cloudAvailable

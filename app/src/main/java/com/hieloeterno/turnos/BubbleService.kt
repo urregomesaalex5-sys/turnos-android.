@@ -54,6 +54,7 @@ class BubbleService : Service() {
     private val tick = object : Runnable {
         override fun run() {
             TurnStore.checkDay()
+            Theme.refresh(this@BubbleService)
             Alerts.check(this@BubbleService)
             render()
             handler.postDelayed(this, 5_000)
@@ -71,7 +72,7 @@ class BubbleService : Service() {
 
     private val bubbleSize get() = dp(66)
     /** Más alta en Navidad para que quepa el gorro. */
-    private val bubbleH get() = if (Theme.xmas) dp(94) else dp(66)
+    private val bubbleH get() = if (Theme.gorro != Gorro.NINGUNO) dp(98) else dp(66)
     private val panelWidth get() = minOf(dp(320), screenW - dp(16))
     private val screenW get() = resources.displayMetrics.widthPixels
     private val screenH get() = resources.displayMetrics.heightPixels
@@ -282,18 +283,18 @@ class BubbleService : Service() {
             clipToOutline = true
         }
         // Cabecera de color con el reloj, Turnito y los botones
-        val head = row().apply { setPadding(dp(8), dp(4), dp(8), dp(if (Theme.xmas) 26 else 4)) }
+        val head = row().apply { setPadding(dp(8), dp(4), dp(8), dp(if (Theme.deco != null) 28 else 4)) }
         val top = FrameLayout(this).apply {
             background = gradient(Paleta.header(0))
             addView(Bolitas(this@BubbleService), flp(MATCH, MATCH))
             addView(head, flp(MATCH, WRAP))
-            if (Theme.xmas) addView(Garland(this@BubbleService), flp(MATCH, WRAP, Gravity.BOTTOM))
+            Theme.deco?.let { addView(Tira(this@BubbleService, it), flp(MATCH, WRAP, Gravity.BOTTOM)) }
         }
         p.addView(top, lp(MATCH, WRAP))
         val body = column().apply { setPadding(dp(14), dp(10), dp(14), dp(14)) }
         // En pantallas bajitas (celular acostado) baja todo el panel; en las demás, solo la lista
         val low = screenH < dp(600)
-        p.addView(MaxScroll(this).apply { isVerticalScrollBarEnabled = false; maxH = screenH - dp(if (Theme.xmas) 110 else 90); addView(body) })
+        p.addView(MaxScroll(this).apply { isVerticalScrollBarEnabled = false; maxH = screenH - dp(if (Theme.deco != null) 114 else 90); addView(body) })
         u.scroll.maxH = if (low) Int.MAX_VALUE else (screenH - dp(480)).coerceIn(dp(110), dp(330))
 
         head.addView(u.mascot, lp(dp(52), dp(52)))

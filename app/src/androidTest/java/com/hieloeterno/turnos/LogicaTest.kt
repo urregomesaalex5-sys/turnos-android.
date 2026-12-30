@@ -109,6 +109,32 @@ class LogicaTest {
         S.resetDay(); assertEquals(before, S.monthSum(ym).total)
     }
 
+    @Test fun mesCorregidoAMano() = ui {
+        val y = S.day.substring(0, 4).toInt()
+        // Mes pasado: manda el total escrito, no la suma de los días
+        S.setOfficial("${y - 1}-10-05", 100, 90); S.setOfficial("${y - 1}-10-20", 100, 80)
+        assertEquals(200, S.monthSum("${y - 1}-10").total)
+        S.setMonth("${y - 1}-10", MonthFix(5000, 4000, "${y - 1}-10-31"))
+        assertEquals(5000, S.monthSum("${y - 1}-10").total); assertEquals(80.0, S.monthSum("${y - 1}-10").pct!!, 1e-9)
+        // Corte a mitad de mes: lo de después se sigue sumando
+        S.setMonth("${y - 1}-10", MonthFix(5000, 4000, "${y - 1}-10-10"))
+        assertEquals(5100, S.monthSum("${y - 1}-10").total); assertEquals(4080, S.monthSum("${y - 1}-10").ok)
+        S.setMonth("${y - 1}-10", null); assertEquals(200, S.monthSum("${y - 1}-10").total)
+    }
+
+    @Test fun fechasDeColombia() = ui {
+        fun d(s: String) = Decos.para(java.time.LocalDate.parse(s))?.id
+        assertEquals("2027-03-28", Decos.pascua(2027).toString()); assertEquals("2026-04-05", Decos.pascua(2026).toString())
+        val esperado = mapOf("2026-12-30" to "navidad", "2026-12-31" to "ano_nuevo", "2027-01-01" to "ano_nuevo", "2027-01-06" to "reyes", "2027-01-20" to null,
+            "2027-02-07" to "barranquilla", "2027-02-14" to "san_valentin", "2027-03-08" to "mujer", "2027-03-19" to "hombre", "2027-03-26" to "semana_santa", "2027-04-24" to "nino",
+            "2027-05-09" to "madre", "2027-06-20" to "padre", "2027-06-28" to "orgullo", "2027-07-09" to "chiquinquira", "2027-07-20" to "independencia",
+            "2026-07-31" to "feria_flores", "2026-08-09" to "feria_flores", "2026-08-10" to "cometas", "2027-08-06" to "bogota", "2027-08-07" to "boyaca",
+            "2027-09-18" to "amor", "2026-10-05" to "cliente", "2027-10-12" to "diversidad", "2027-10-15" to "rosa", "2027-10-31" to "halloween", "2027-11-11" to "cartagena", "2027-12-07" to "velitas", "2027-12-24" to "novena", "2027-12-25" to "navidad")
+        for ((k, v) in esperado) assertEquals(k, v, d(k))
+        assertEquals("¡Feliz día del amor y la amistad!", Decos.byId("amor")!!.saludoHoy(java.time.LocalDate.parse("2027-09-18")))
+        assertEquals("Mes del amor y la amistad", Decos.byId("amor")!!.saludoHoy(java.time.LocalDate.parse("2027-09-02")))
+    }
+
     @Test fun avisos() = ui {
         val now = S.now()
         fun st(min: Double) = Alerts.stage(Turn("a", "T", 1, now - (min * M).toLong(), null), now)

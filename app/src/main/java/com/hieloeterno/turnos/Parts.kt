@@ -29,27 +29,28 @@ private fun TextView.put(s: CharSequence) { if (text.toString() != s.toString())
 // ======================= Teclas para sacar turno =======================
 
 /** Una tecla: letra grande, el turno que sigue y cuánto decirle al cliente. */
-class KeyCell(ctx: Context, private val compact: Boolean, l: String) : LinearLayout(ctx) {
+class KeyCell(ctx: Context, private val compact: Boolean, l: String, private val slim: Boolean = false) : LinearLayout(ctx) {
     private val color = Paleta.of(l)
-    private val letter = ctx.label("", if (compact) 30f else 38f, Color.WHITE, BOLD)
+    private val letter = ctx.label("", if (slim) 28f else if (compact) 30f else 38f, Color.WHITE, BOLD)
     private val badge = ctx.label("", 15f, color, BOLD)
-    private val next = ctx.label("", if (compact) 14f else 16f, Color.WHITE, SEMI)
-    private val tell = ctx.label("", 14f, Color.argb(235, 255, 255, 255), MED)
+    private val next = ctx.label("", if (slim) 17f else if (compact) 14f else 16f, Color.WHITE, SEMI)
+    private val tell = ctx.label("", if (slim) 13f else 14f, Color.argb(235, 255, 255, 255), MED)
     private val load = ctx.spinner(20, Color.WHITE)
     private val radius = ctx.dp(if (compact) 16 else 20).toFloat()
     private val seed = l.hashCode()
     private var count = -1
-    private val tight = ctx.tight || compact && ctx.resources.configuration.fontScale > 1.15f
+    private val tight = slim || ctx.tight || compact && ctx.resources.configuration.fontScale > 1.15f
 
     init {
         orientation = VERTICAL
-        val p = ctx.dp(if (compact) 10 else 14)
-        setPadding(p, ctx.dp((if (compact) 8 else 12) + if (Theme.xmas) 4 else 0), p, ctx.dp(if (compact) 13 else 17))
+        val p = ctx.dp(if (slim) 8 else if (compact) 10 else 14)
+        setPadding(p, ctx.dp((if (compact) 8 else 12) + if (Theme.nieve) 4 else 0), p, ctx.dp(if (compact) 13 else 17))
         background = ctx.chunky(color, if (compact) 16 else 20, if (compact) 4 else 5)
         isClickable = true
         val top = ctx.row()
         top.addView(letter, lp(0, WRAP, 1f))
-        badge.setPadding(ctx.dp(9), ctx.dp(4), ctx.dp(9), ctx.dp(4))
+        val bp = ctx.dp(if (slim) 7 else 9)
+        badge.setPadding(bp, ctx.dp(if (slim) 2 else 4), bp, ctx.dp(if (slim) 3 else 4))
         badge.background = rounded(Color.WHITE, ctx.dp(12).toFloat())
         top.addView(badge)
         top.addView(load)
@@ -60,10 +61,18 @@ class KeyCell(ctx: Context, private val compact: Boolean, l: String) : LinearLay
         pressFeedback(this, 0.95f)
     }
 
-    /** En Navidad, nieve encima de cada tecla. */
+    /** En Navidad, nieve encima de cada tecla; en las demás fechas, un adornito. */
     override fun dispatchDraw(c: Canvas) {
+        // Adornito de la fecha en la esquina, como marca de agua
+        val k = Theme.deco
+        if (k != null && !k.nieve) {
+            val s = height * 0.21f
+            c.save(); c.clipRect(0f, 0f, width.toFloat(), height - context.dp(5).toFloat())
+            c.translate(width - s * 0.95f, height - s * 1.25f); c.rotate(-12f)
+            Dibujo.fig(c, k.tira, s, Color.WHITE, 70); c.restore()
+        }
         super.dispatchDraw(c)
-        if (Theme.xmas) Nieve.cap(c, width.toFloat(), resources.displayMetrics.density, radius, seed)
+        if (Theme.nieve) Nieve.cap(c, width.toFloat(), resources.displayMetrics.density, radius, seed)
     }
 
     fun bind(l: String) {
@@ -105,10 +114,14 @@ class KeyGrid(
                 else -> maxCols
             }
             val g = context.dp(if (compact) 6 else 10)
+            // Con muchas letras las teclas quedan angostas: se quita "Sigue" para que el número se vea completo
+            val w = context.widthDp
+            val room = if (compact) minOf(292, w - 44) else if (w >= 720) ((w - 96) * 0.519f - 32).toInt() else w - 28
+            val slim = room / cols - (if (compact) 6 else 10) < 92
             ls.chunked(cols).forEachIndexed { r, part ->
                 val row = LinearLayout(context)
                 part.forEachIndexed { i, l ->
-                    val c = KeyCell(context, compact, l)
+                    val c = KeyCell(context, compact, l, slim)
                     c.setOnClickListener { it.tap(); if (l !in TurnStore.pending) onTap(l) }
                     if (onLong != null) c.setOnLongClickListener { onLong.invoke(); true }
                     cells[l] = c

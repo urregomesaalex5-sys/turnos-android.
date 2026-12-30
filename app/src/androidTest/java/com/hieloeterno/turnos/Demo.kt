@@ -16,12 +16,14 @@ object Demo {
         .put("id", id).put("letter", l).put("num", n).put("created", created).put("called", called ?: JSONObject.NULL)
 
     /** waits = minutos que lleva esperando cada turno pendiente. */
-    fun seed(ctx: Context, waits: List<Double>, calledCount: Int = 64, dark: String = "off", xmas: String = "on") {
+    fun seed(ctx: Context, waits: List<Double>, calledCount: Int = 64, dark: String = "off", deco: String = "navidad", muchas: Boolean = false) {
         val rnd = Random(7)
         val sp = ctx.getSharedPreferences("turnos", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val letters = listOf("T", "F", "C", "G", "Q")
+        val all = if (muchas) letters + listOf("R", "S", "N", "P", "A", "J", "L", "E", "M", "H", "K") else letters
         val seq = mutableMapOf<String, Int>()
+        if (muchas) seq["T"] = 80
         val arr = JSONArray()
         // Llamados repartidos en las horas anteriores de hoy
         val startDay = Calendar.getInstance().apply {
@@ -40,10 +42,10 @@ object Demo {
             val n = (seq[l] ?: 0) + 1; seq[l] = n
             arr.put(turn("w$i", l, n, now - (m * 60_000).toLong(), null))
         }
-        val st = JSONObject().put("letters", JSONArray(letters)).put("day", fmt.format(now))
+        val st = JSONObject().put("letters", JSONArray(all)).put("day", fmt.format(now))
             .put("seq", JSONObject(seq as Map<*, *>)).put("turns", arr)
         val e = sp.edit().clear().putString("state", st.toString())
-            .putString("oscuro", dark).putString("navidad", xmas)
+            .putString("oscuro", dark).putString("deco", deco)
         // Historial de los días anteriores
         val res = JSONObject()
         for (d in 1..40) {
