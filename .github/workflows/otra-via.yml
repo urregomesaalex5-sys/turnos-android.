@@ -1,0 +1,25 @@
+# Temporal: revisa que compile usando otros equipos cuando los de siempre están atascados. No publica nada.
+name: Compilar por otra vía
+on:
+  push:
+    branches: [v4-otra-via]
+permissions:
+  contents: read
+jobs:
+  compila:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-22.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Compilar
+        shell: bash
+        run: |
+          chmod +x gradlew
+          for i in 1 2 3; do ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon && exit 0; sleep $((i*30)); done
+          exit 1
