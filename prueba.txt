@@ -1,0 +1,48 @@
+
+com.hieloeterno.turnos.LogicaTest:............
+
+Time: 3.066
+
+OK (12 tests)
+
+
+
+com.hieloeterno.turnos.CapturasTest:.
+
+Time: 91.748
+
+OK (1 test)
+
+
+
+com.hieloeterno.turnos.CapturasTest:.
+
+Time: 70.405
+
+OK (1 test)
+
+
+
+com.hieloeterno.turnos.CapturasTest:.
+
+Time: 71.164
+
+OK (1 test)
+
+
+
+com.hieloeterno.turnos.CapturasTest:.
+
+Time: 124.317
+
+OK (1 test)
+
+
+
+com.hieloeterno.turnos.CapturasTest:.
+
+Time: 67.249
+
+OK (1 test)
+
+
