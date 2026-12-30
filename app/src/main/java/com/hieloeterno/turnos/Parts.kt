@@ -69,7 +69,7 @@ class KeyCell(ctx: Context, private val compact: Boolean, l: String, private val
             val s = height * 0.21f
             c.save(); c.clipRect(0f, 0f, width.toFloat(), height - context.dp(5).toFloat())
             c.translate(width - s * 0.95f, height - s * 1.25f); c.rotate(-12f)
-            Dibujo.fig(c, k.tira, s, Color.WHITE, if (slim) 42 else 70); c.restore()
+            Dibujo.fig(c, k.tira, s, Color.WHITE, if (slim) 42 else 55); c.restore()
         }
         super.dispatchDraw(c)
         if (Theme.nieve) Nieve.cap(c, width.toFloat(), resources.displayMetrics.density, radius, seed)

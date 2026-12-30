@@ -69,7 +69,10 @@ class CapturasTest {
         tap("Nivel"); shot("06-nivel"); up(2); shot("07-nivel2")
         tap("Historial"); shot("08-dia", 2500); up(); shot("09-dia2"); up(2); shot("10-dia3", 1800)
         repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
-        tapText("Mes"); shot("11-mes", 1800); up(2); shot("12-mes2"); tapText("Corregir el total del mes"); shot("12b-editar"); dev.pressBack(); dev.pressBack(); Thread.sleep(500)
+        tapText("Mes"); shot("11-mes", 1800); tapText("Corregir el total del mes"); shot("12b-editar"); dev.pressBack(); Thread.sleep(600)
+        // Si estaba abierto el teclado, el primer "atrás" solo lo cierra
+        if (dev.findObject(By.text("Total de turnos")) != null) { dev.pressBack(); Thread.sleep(600) }
+        up(2); shot("12-mes2")
         repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Año"); shot("13-anio", 1800)
         tap("Ajustes"); shot("14-ajustes"); tapText("Escoger decoración"); shot("14b-deco"); dev.pressBack()

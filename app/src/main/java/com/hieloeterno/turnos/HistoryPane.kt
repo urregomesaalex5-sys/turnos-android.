@@ -96,14 +96,13 @@ class HistoryPane(a: MainActivity) : Pane(a) {
         val m = a.column(18).apply { soft() }
         m.addView(monthPct); m.addView(monthBar, lp(MATCH, WRAP).top(dp(8)))
         m.addView(monthHead, lp(MATCH, WRAP).top(dp(8))); m.addView(monthTail)
+        // Arriba y no al final de la tabla: con el mes lleno habría que bajar 30 filas para encontrarlos
+        m.addView(a.mainBtn("Corregir el total del mes") { editMonth(monthSel) }, lp(MATCH, WRAP).top(dp(16)))
+        m.addView(a.softBtn("Cargar o corregir un día") { pickDate { editDay(it) } }, lp(MATCH, WRAP).top(dp(8)))
         put(1, m)
         trend.onPick = { i -> trendDates.getOrNull(i)?.let { selected = it; mode = 0; force(); page.scroll.scrollTo(0, 0) } }
         put(1, card("¿Cómo nos fue los últimos días?", "Nivel de servicio. Toca un día para verlo", trend, trendNote))
         put(1, card("Día por día", "Toca un día o el total para corregirlo", monthTable, monthFoot), true)
-        val f = a.column()
-        f.addView(a.mainBtn("Corregir el total del mes") { editMonth(monthSel) }, lp(MATCH, WRAP))
-        f.addView(a.softBtn("Cargar o corregir un día") { pickDate { editDay(it) } }, lp(MATCH, WRAP).top(dp(8)))
-        put(1, card("Corregir con el reporte oficial", "También puedes tocar cualquier día o el total en la tabla", f, null))
 
         // ---- Año ----
         yearChart.onPick = { i -> monthSel = "$yearSel-%02d".format(i + 1); mode = 1; force(); page.scroll.scrollTo(0, 0) }
