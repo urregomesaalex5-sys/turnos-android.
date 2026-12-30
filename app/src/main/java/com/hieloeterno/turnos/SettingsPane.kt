@@ -57,7 +57,7 @@ class SettingsPane(a: MainActivity) : Pane(a) {
         b.addView(bubble.box); b.addView(sound.box)
         page.card(b)
 
-        val l = a.cardBox("Apariencia", "Automática sigue lo que tenga puesto el equipo.", R.drawable.ic_moon, Paleta.tabs[1])
+        val l = a.cardBox("Apariencia", "Auto sigue lo que tenga puesto el equipo.", R.drawable.ic_moon, Paleta.tabs[1])
         l.addView(look, lp(MATCH, WRAP).top(dp(12)))
         page.card(l)
 
@@ -127,7 +127,7 @@ class SettingsPane(a: MainActivity) : Pane(a) {
     override fun render() {
         bubble.s.isChecked = BubbleService.running
         sound.s.isChecked = Sound.on(a)
-        look.set(listOf("Automática", "Clara", "Oscura"), modes.indexOf(Theme.darkMode(a)).coerceAtLeast(0))
+        look.set(listOf("Auto", "Clara", "Oscura"), modes.indexOf(Theme.darkMode(a)).coerceAtLeast(0))
         val off = TurnStore.office
         val can = TurnStore.cloudAvailable
         join.visibility = if (can && off == null) View.VISIBLE else View.GONE

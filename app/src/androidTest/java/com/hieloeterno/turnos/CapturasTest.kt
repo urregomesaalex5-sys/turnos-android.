@@ -75,7 +75,7 @@ class CapturasTest {
         up(2); shot("12-mes2")
         repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Año"); shot("13-anio", 1800)
-        tap("Ajustes"); shot("14-ajustes"); tapText("Escoger decoración"); shot("14b-deco"); dev.pressBack()
+        tap("Ajustes"); shot("14-ajustes"); if (dev.findObject(By.text("Escoger decoración")) == null) { up(); Thread.sleep(900) }; tapText("Escoger decoración"); shot("14b-deco"); dev.pressBack()
         tap("Turnos"); Thread.sleep(400)
         if (dev.findObject(By.text("Ajustar")) == null) repeat(4) { dev.swipe(dev.displayWidth / 4, dev.displayHeight * 3 / 10, dev.displayWidth / 4, dev.displayHeight * 8 / 10, 12) }; Thread.sleep(900)
         tapText("Ajustar"); shot("15-letras"); dev.pressBack(); dev.pressBack()

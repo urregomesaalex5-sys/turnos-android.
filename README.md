@@ -7,8 +7,9 @@ App de Android para la sala de atención: sacar turnos por letra, ver quién esp
 ## Qué trae
 - **Turnos:** teclas por letra con el número que sigue y cuánto decirle al cliente, lista de espera y un botón para llamar al siguiente.
 - **Nivel:** % del día, metas del día y del mes, y base si llegas tarde.
-- **Historial:** día, mes (igual que el reporte oficial) y año.
+- **Historial:** día, mes (igual que el reporte oficial) y año. Se puede corregir cualquier día o el total del mes.
 - **Turnito:** la mascota; su cara cambia según cómo va el día.
+- **Decoración:** 41 fechas y temporadas de Colombia que se ponen solas o a mano.
 - **Ajustes:** burbuja, apariencia, sonido y sincronización entre tablets.
 
 ## Colores
@@ -23,7 +24,7 @@ Kotlin con vistas nativas, sin librerías de interfaz. Los datos se guardan en e
 | `MainActivity.kt` | Armazón: pestañas, celular y tablet |
 | `TurnsPane`, `LevelPane`, `HistoryPane`, `SettingsPane` | Las cuatro pestañas |
 | `BubbleService.kt` | Burbuja flotante |
-| `Parts.kt`, `Ui.kt`, `Charts.kt`, `Fx.kt`, `Vida.kt`, `Xmas.kt` | Piezas, colores, gráficas y animaciones |
+| `Parts.kt`, `Ui.kt`, `Charts.kt`, `Fx.kt`, `Vida.kt`, `Tema.kt`, `Deco.kt` | Piezas, colores, gráficas y animaciones, temas y decoraciones |
 
 Cada cambio en `main` compila y publica el APK. La rama `v4` además corre las pruebas en emuladores con Android 9, 14 y 15 y guarda capturas.
 
